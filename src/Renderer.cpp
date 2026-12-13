@@ -525,21 +525,6 @@ void Renderer::renderMinimap(const Game& game, int winW, int winH) {
         SDL_RenderFillRect(sdl_, &r);
     }
 
-    // River Power Runes (Dota-style)
-    for (const auto& r : game.runes()) {
-        if (!r.active) continue;
-        SDL_Point p = toScreen(r.pos);
-        uint32_t col = (r.type == RuneType::DoubleDamage) ? 0x38BDF8FF
-                     : (r.type == RuneType::Haste) ? 0xEF4444FF : 0x4ADE80FF;
-        setColor((col & 0xFFFFFF00) | 0x55);
-        fillCircle(p.x, p.y, 22);
-        setColor(col);
-        fillCircle(p.x, p.y, 12);
-        drawText(p.x - 18, p.y - 26,
-                 r.type == RuneType::DoubleDamage ? "DD" : (r.type == RuneType::Haste ? "HASTE" : "REGEN"),
-                 2, col);
-    }
-
     // Minions
     for (const auto& m : game.minions()) {
         if (!m.alive) continue;
