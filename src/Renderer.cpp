@@ -1,0 +1,517 @@
+#include "Renderer.hpp"
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+namespace ln {
+
+namespace {
+
+// Compact 5x7 bitmap font for ASCII 32..95 (uppercase + digits + punctuation)
+const uint8_t* glyph5x7(char c) {
+    if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+    static constexpr uint8_t SPACE[7] = {0,0,0,0,0,0,0};
+    static constexpr uint8_t A[7] = {0x0E,0x11,0x11,0x1F,0x11,0x11,0x11};
+    static constexpr uint8_t B[7] = {0x1E,0x11,0x11,0x1E,0x11,0x11,0x1E};
+    static constexpr uint8_t C[7] = {0x0E,0x11,0x10,0x10,0x10,0x11,0x0E};
+    static constexpr uint8_t D[7] = {0x1E,0x11,0x11,0x11,0x11,0x11,0x1E};
+    static constexpr uint8_t E[7] = {0x1F,0x10,0x10,0x1E,0x10,0x10,0x1F};
+    static constexpr uint8_t F[7] = {0x1F,0x10,0x10,0x1E,0x10,0x10,0x10};
+    static constexpr uint8_t G[7] = {0x0E,0x11,0x10,0x17,0x11,0x11,0x0F};
+    static constexpr uint8_t H[7] = {0x11,0x11,0x11,0x1F,0x11,0x11,0x11};
+    static constexpr uint8_t I[7] = {0x0E,0x04,0x04,0x04,0x04,0x04,0x0E};
+    static constexpr uint8_t J[7] = {0x07,0x02,0x02,0x02,0x12,0x12,0x0C};
+    static constexpr uint8_t K[7] = {0x11,0x12,0x14,0x18,0x14,0x12,0x11};
+    static constexpr uint8_t L[7] = {0x10,0x10,0x10,0x10,0x10,0x10,0x1F};
+    static constexpr uint8_t M[7] = {0x11,0x1B,0x15,0x15,0x11,0x11,0x11};
+    static constexpr uint8_t N[7] = {0x11,0x19,0x15,0x13,0x11,0x11,0x11};
+    static constexpr uint8_t O[7] = {0x0E,0x11,0x11,0x11,0x11,0x11,0x0E};
+    static constexpr uint8_t P[7] = {0x1E,0x11,0x11,0x1E,0x10,0x10,0x10};
+    static constexpr uint8_t Q[7] = {0x0E,0x11,0x11,0x11,0x15,0x12,0x0D};
+    static constexpr uint8_t R[7] = {0x1E,0x11,0x11,0x1E,0x14,0x12,0x11};
+    static constexpr uint8_t S[7] = {0x0F,0x10,0x10,0x0E,0x01,0x01,0x1E};
+    static constexpr uint8_t T[7] = {0x1F,0x04,0x04,0x04,0x04,0x04,0x04};
+    static constexpr uint8_t U[7] = {0x11,0x11,0x11,0x11,0x11,0x11,0x0E};
+    static constexpr uint8_t V[7] = {0x11,0x11,0x11,0x11,0x11,0x0A,0x04};
+    static constexpr uint8_t W[7] = {0x11,0x11,0x11,0x15,0x15,0x1B,0x11};
+    static constexpr uint8_t X[7] = {0x11,0x11,0x0A,0x04,0x0A,0x11,0x11};
+    static constexpr uint8_t Y[7] = {0x11,0x11,0x0A,0x04,0x04,0x04,0x04};
+    static constexpr uint8_t Z[7] = {0x1F,0x01,0x02,0x04,0x08,0x10,0x1F};
+    static constexpr uint8_t D0[7] = {0x0E,0x11,0x13,0x15,0x19,0x11,0x0E};
+    static constexpr uint8_t D1[7] = {0x04,0x0C,0x04,0x04,0x04,0x04,0x0E};
+    static constexpr uint8_t D2[7] = {0x0E,0x11,0x01,0x02,0x04,0x08,0x1F};
+    static constexpr uint8_t D3[7] = {0x1E,0x01,0x01,0x0E,0x01,0x01,0x1E};
+    static constexpr uint8_t D4[7] = {0x02,0x06,0x0A,0x12,0x1F,0x02,0x02};
+    static constexpr uint8_t D5[7] = {0x1F,0x10,0x1E,0x01,0x01,0x11,0x0E};
+    static constexpr uint8_t D6[7] = {0x06,0x08,0x10,0x1E,0x11,0x11,0x0E};
+    static constexpr uint8_t D7[7] = {0x1F,0x01,0x02,0x04,0x08,0x08,0x08};
+    static constexpr uint8_t D8[7] = {0x0E,0x11,0x11,0x0E,0x11,0x11,0x0E};
+    static constexpr uint8_t D9[7] = {0x0E,0x11,0x11,0x0F,0x01,0x02,0x0C};
+    static constexpr uint8_t COLON[7] = {0x00,0x04,0x04,0x00,0x04,0x04,0x00};
+    static constexpr uint8_t SLASH[7] = {0x01,0x01,0x02,0x04,0x08,0x10,0x10};
+    static constexpr uint8_t PLUS[7]  = {0x00,0x04,0x04,0x1F,0x04,0x04,0x00};
+    static constexpr uint8_t MINUS[7] = {0x00,0x00,0x00,0x1F,0x00,0x00,0x00};
+    static constexpr uint8_t EXCL[7]  = {0x04,0x04,0x04,0x04,0x04,0x00,0x04};
+    static constexpr uint8_t DOT[7]   = {0x00,0x00,0x00,0x00,0x00,0x04,0x04};
+
+    switch (c) {
+        case 'A': return A; case 'B': return B; case 'C': return C; case 'D': return D;
+        case 'E': return E; case 'F': return F; case 'G': return G; case 'H': return H;
+        case 'I': return I; case 'J': return J; case 'K': return K; case 'L': return L;
+        case 'M': return M; case 'N': return N; case 'O': return O; case 'P': return P;
+        case 'Q': return Q; case 'R': return R; case 'S': return S; case 'T': return T;
+        case 'U': return U; case 'V': return V; case 'W': return W; case 'X': return X;
+        case 'Y': return Y; case 'Z': return Z;
+        case '0': return D0; case '1': return D1; case '2': return D2; case '3': return D3;
+        case '4': return D4; case '5': return D5; case '6': return D6; case '7': return D7;
+        case '8': return D8; case '9': return D9;
+        case ':': return COLON; case '/': return SLASH; case '+': return PLUS;
+        case '-': return MINUS; case '!': return EXCL; case '.': return DOT;
+        default: return SPACE;
+    }
+}
+
+} // namespace
+
+Renderer::Renderer(SDL_Renderer* sdl) : sdl_(sdl) {
+    SDL_SetRenderDrawBlendMode(sdl_, SDL_BLENDMODE_BLEND);
+}
+
+void Renderer::setColor(uint32_t rgba) {
+    SDL_SetRenderDrawColor(
+        sdl_,
+        static_cast<Uint8>((rgba >> 24) & 0xFF),
+        static_cast<Uint8>((rgba >> 16) & 0xFF),
+        static_cast<Uint8>((rgba >> 8) & 0xFF),
+        static_cast<Uint8>(rgba & 0xFF)
+    );
+}
+
+void Renderer::fillCircle(int cx, int cy, int r) {
+    for (int dy = -r; dy <= r; ++dy) {
+        int dx = static_cast<int>(std::sqrt(static_cast<float>(r * r - dy * dy)));
+        SDL_RenderDrawLine(sdl_, cx - dx, cy + dy, cx + dx, cy + dy);
+    }
+}
+
+void Renderer::drawCircle(int cx, int cy, int r) {
+    const int segs = 36;
+    for (int i = 0; i < segs; ++i) {
+        float a1 = (i * 2.0f * 3.1415926f) / segs;
+        float a2 = ((i + 1) * 2.0f * 3.1415926f) / segs;
+        SDL_RenderDrawLine(
+            sdl_,
+            cx + static_cast<int>(std::cos(a1) * r),
+            cy + static_cast<int>(std::sin(a1) * r),
+            cx + static_cast<int>(std::cos(a2) * r),
+            cy + static_cast<int>(std::sin(a2) * r)
+        );
+    }
+}
+
+void Renderer::drawThickLine(int x1, int y1, int x2, int y2, int thickness) {
+    int half = thickness / 2;
+    for (int ox = -half; ox <= half; ox += 4) {
+        for (int oy = -half; oy <= half; oy += 4) {
+            SDL_RenderDrawLine(sdl_, x1 + ox, y1 + oy, x2 + ox, y2 + oy);
+        }
+    }
+}
+
+void Renderer::drawBar(int x, int y, int w, int h, float pct, uint32_t fg, uint32_t bg) {
+    pct = std::clamp(pct, 0.0f, 1.0f);
+    SDL_Rect rBg{x, y, w, h};
+    setColor(bg);
+    SDL_RenderFillRect(sdl_, &rBg);
+    SDL_Rect rFg{x + 1, y + 1, static_cast<int>((w - 2) * pct), std::max(1, h - 2)};
+    setColor(fg);
+    SDL_RenderFillRect(sdl_, &rFg);
+}
+
+void Renderer::drawText(int x, int y, const std::string& text, int scale, uint32_t color) {
+    setColor(color);
+    int cursorX = x;
+    for (char c : text) {
+        const uint8_t* g = glyph5x7(c);
+        for (int row = 0; row < 7; ++row) {
+            for (int col = 0; col < 5; ++col) {
+                if (g[row] & (1 << (4 - col))) {
+                    SDL_Rect px{cursorX + col * scale, y + row * scale, scale, scale};
+                    SDL_RenderFillRect(sdl_, &px);
+                }
+            }
+        }
+        cursorX += 6 * scale;
+    }
+}
+
+void Renderer::render(const Game& game, int winW, int winH) {
+    setColor(0x0B1320FF);
+    SDL_RenderClear(sdl_);
+
+    if (game.phase() == GamePhase::ChampSelect) {
+        renderChampSelect(game, winW, winH);
+        SDL_RenderPresent(sdl_);
+        return;
+    }
+
+    renderWorld(game, winW, winH);
+    renderHud(game, winW, winH);
+    renderMinimap(game, winW, winH);
+
+    if (game.phase() == GamePhase::Victory || game.phase() == GamePhase::Defeat) {
+        renderEndBanner(game, winW, winH);
+    }
+
+    SDL_RenderPresent(sdl_);
+}
+
+void Renderer::renderChampSelect(const Game& game, int winW, int winH) {
+    int cx = winW / 2;
+    drawText(cx - 190, 36, "LANE NEXUS", 5, 0x38BDF8FF);
+    drawText(cx - 230, 96, "SOLO 3-LANE MOBA  -  60FPS NATIVE", 2, 0x94A3B8FF);
+
+    // 6 Champion Cards (2 rows x 3 cols)
+    const char* names[6] = {
+        "1: VANGUARD", "2: ARCANIST", "3: RANGER",
+        "4: SHADOW",   "5: TITAN",    "6: FROST"
+    };
+    const char* descs[6] = {
+        "MELEE BRUISER / SPIN", "MAGE / STUN + LASER", "MARKSMAN / BLINK",
+        "ASSASSIN / DEATH MARK", "TANK / UNSTOPPABLE", "ARCHER / ICE STUN"
+    };
+    uint32_t cols[6] = {
+        0xF59E0BFF, 0xC084FCFF, 0x4ADE80FF,
+        0xEF4444FF, 0xD97706FF, 0x38BDF8FF
+    };
+
+    int cardW = 280, cardH = 110;
+    int startX = cx - (cardW * 3 + 40) / 2;
+    for (int i = 0; i < 6; ++i) {
+        int colIdx = i % 3;
+        int rowIdx = i / 3;
+        int x = startX + colIdx * (cardW + 20);
+        int y = 148 + rowIdx * (cardH + 18);
+        bool sel = (static_cast<int>(game.selectedClass) == i);
+        SDL_Rect box{x, y, cardW, cardH};
+        setColor(sel ? 0x1E293BFF : 0x0F172AFF);
+        SDL_RenderFillRect(sdl_, &box);
+        setColor(sel ? cols[i] : 0x334155FF);
+        SDL_RenderDrawRect(sdl_, &box);
+        drawText(x + 18, y + 20, names[i], 3, cols[i]);
+        drawText(x + 18, y + 66, descs[i], 2, 0xCBD5E1FF);
+    }
+
+    // Lane Selector
+    const char* lanes[3] = {"TOP LANE", "MID LANE", "BOT LANE"};
+    drawText(cx - 140, 412, "STARTING LANE:", 2, 0x94A3B8FF);
+    for (int i = 0; i < 3; ++i) {
+        int x = cx - 260 + i * 180;
+        int y = 446;
+        bool sel = (static_cast<int>(game.selectedLane) == i);
+        SDL_Rect box{x, y, 160, 48};
+        setColor(sel ? 0x1D4ED8FF : 0x1E293BFF);
+        SDL_RenderFillRect(sdl_, &box);
+        setColor(sel ? 0x60A5FAFF : 0x475569FF);
+        SDL_RenderDrawRect(sdl_, &box);
+        drawText(x + 22, y + 16, lanes[i], 2, 0xFFFFFFFF);
+    }
+
+    drawText(cx - 240, 540, "PRESS ENTER OR CONTROLLER A TO START", 2, 0xFACC15FF);
+    drawText(cx - 290, 585, "MOVE: WASD/L-STICK   AIM: MOUSE/R-STICK   Q E R F / X Y B LB", 2, 0x64748BFF);
+}
+
+void Renderer::renderWorld(const Game& game, int winW, int winH) {
+    if (const auto* p = game.player()) {
+        cam_.x += (p->pos.x - cam_.x) * 0.14f;
+        cam_.y += (p->pos.y - cam_.y) * 0.14f;
+    }
+    cam_.x = std::clamp(cam_.x, winW * 0.5f, Map::WORLD_SIZE - winW * 0.5f);
+    cam_.y = std::clamp(cam_.y, winH * 0.5f, Map::WORLD_SIZE - winH * 0.5f);
+
+    auto toScreen = [&](Vec2 w) -> SDL_Point {
+        return {
+            static_cast<int>(w.x - cam_.x + winW * 0.5f),
+            static_cast<int>(w.y - cam_.y + winH * 0.5f)
+        };
+    };
+
+    // Draw 3 Lanes
+    auto drawLanePath = [&](const std::vector<Vec2>& wps, int width, uint32_t col) {
+        setColor(col);
+        for (size_t i = 0; i + 1 < wps.size(); ++i) {
+            SDL_Point a = toScreen(wps[i]);
+            SDL_Point b = toScreen(wps[i + 1]);
+            drawThickLine(a.x, a.y, b.x, b.y, width);
+        }
+    };
+    drawLanePath(game.map().laneWaypoints(Team::Blue, Lane::Top), 190, 0x1E293BFF);
+    drawLanePath(game.map().laneWaypoints(Team::Blue, Lane::Mid), 190, 0x1E293BFF);
+    drawLanePath(game.map().laneWaypoints(Team::Blue, Lane::Bot), 190, 0x1E293BFF);
+
+    // Draw River diagonal
+    {
+        SDL_Point r1 = toScreen({350.0f, 350.0f});
+        SDL_Point r2 = toScreen({3250.0f, 3250.0f});
+        setColor(0x0E749088);
+        drawThickLine(r1.x, r1.y, r2.x, r2.y, 140);
+    }
+
+    // Base Fountains
+    {
+        SDL_Point bb = toScreen(game.map().blueBase());
+        setColor(0x1D4ED844);
+        fillCircle(bb.x, bb.y, 220);
+        setColor(0x3B82F6AA);
+        drawCircle(bb.x, bb.y, 220);
+
+        SDL_Point rb = toScreen(game.map().redBase());
+        setColor(0xB91C1C44);
+        fillCircle(rb.x, rb.y, 220);
+        setColor(0xEF4444AA);
+        drawCircle(rb.x, rb.y, 220);
+    }
+
+    // Brushes
+    for (const auto& b : game.map().brushes()) {
+        SDL_Point tl = toScreen({b.x, b.y});
+        SDL_Rect r{tl.x, tl.y, static_cast<int>(b.w), static_cast<int>(b.h)};
+        setColor(0x14532DBB);
+        SDL_RenderFillRect(sdl_, &r);
+    }
+
+    // Jungle Walls
+    for (const auto& w : game.map().walls()) {
+        SDL_Point tl = toScreen({w.x, w.y});
+        SDL_Rect r{tl.x, tl.y, static_cast<int>(w.w), static_cast<int>(w.h)};
+        setColor(0x1E293BFF);
+        SDL_RenderFillRect(sdl_, &r);
+        setColor(0x334155FF);
+        SDL_RenderDrawRect(sdl_, &r);
+    }
+
+    // Zones (AoE abilities)
+    for (const auto& z : game.zones()) {
+        SDL_Point p = toScreen(z.pos);
+        setColor((z.color & 0xFFFFFF00) | 0x44);
+        fillCircle(p.x, p.y, static_cast<int>(z.radius));
+        setColor(z.color);
+        drawCircle(p.x, p.y, static_cast<int>(z.radius));
+    }
+
+    // Jungle Camps
+    for (const auto& j : game.jungle()) {
+        if (!j.alive) continue;
+        SDL_Point p = toScreen(j.pos);
+        setColor(0xD97706FF);
+        fillCircle(p.x, p.y, static_cast<int>(j.radius));
+        drawBar(p.x - 24, p.y - 36, 48, 6, j.hp / j.maxHp, 0xFBBF24FF);
+    }
+
+    // Towers, Inhibitors, Nexus
+    for (const auto& t : game.towers()) {
+        if (!t.alive) continue;
+        SDL_Point p = toScreen(t.pos);
+        uint32_t col = (t.team == Team::Blue) ? 0x3B82F6FF : 0xEF4444FF;
+        if (t.tier == 4) col = (t.team == Team::Blue) ? 0x38BDF8FF : 0xF87171FF;
+
+        if (t.range > 0.0f) {
+            setColor((col & 0xFFFFFF00) | 0x22);
+            drawCircle(p.x, p.y, static_cast<int>(t.range));
+        }
+
+        setColor(col);
+        fillCircle(p.x, p.y, static_cast<int>(t.radius));
+        setColor(0xFFFFFFFF);
+        drawCircle(p.x, p.y, static_cast<int>(t.radius));
+        drawBar(p.x - 32, p.y - static_cast<int>(t.radius) - 14, 64, 7, t.hp / t.maxHp, col);
+    }
+
+    // Minions
+    for (const auto& m : game.minions()) {
+        if (!m.alive) continue;
+        SDL_Point p = toScreen(m.pos);
+        uint32_t col = (m.team == Team::Blue) ? 0x60A5FAFF : 0xF87171FF;
+        setColor(col);
+        if (m.isCaster) {
+            fillCircle(p.x, p.y, static_cast<int>(m.radius));
+        } else {
+            SDL_Rect r{p.x - 13, p.y - 13, 26, 26};
+            SDL_RenderFillRect(sdl_, &r);
+        }
+        drawBar(p.x - 16, p.y - 22, 32, 4, m.hp / m.maxHp, col);
+    }
+
+    // Champions
+    for (const auto& c : game.champions()) {
+        if (!c.alive) continue;
+        SDL_Point p = toScreen(c.pos);
+        uint32_t col = (c.team == Team::Blue) ? 0x2563EBFF : 0xDC2626FF;
+        if (c.isPlayer) col = 0x38BDF8FF;
+
+        if (c.spinTimer > 0.0f) {
+            setColor(0xFB923C88);
+            drawCircle(p.x, p.y, 125);
+        }
+        if (c.shield > 0.0f) {
+            setColor(0xE2E8F0CC);
+            drawCircle(p.x, p.y, static_cast<int>(c.radius + 6));
+        }
+
+        setColor(col);
+        fillCircle(p.x, p.y, static_cast<int>(c.radius));
+        setColor(c.isPlayer ? 0xFACC15FF : 0xFFFFFFFF);
+        drawCircle(p.x, p.y, static_cast<int>(c.radius));
+
+        // Aim direction indicator for player
+        if (c.isPlayer) {
+            SDL_Point aimEnd = toScreen(c.pos + c.aimDir * 52.0f);
+            setColor(0xFACC15FF);
+            SDL_RenderDrawLine(sdl_, p.x, p.y, aimEnd.x, aimEnd.y);
+            fillCircle(aimEnd.x, aimEnd.y, 4);
+        }
+
+        drawBar(p.x - 30, p.y - 40, 60, 7, c.hp / c.maxHp, c.team == Team::Blue ? 0x22C55EFF : 0xEF4444FF);
+        drawBar(p.x - 30, p.y - 32, 60, 4, c.mana / c.maxMana, 0x38BDF8FF);
+        drawText(p.x - 38, p.y - 54, "L" + std::to_string(c.level), 2, 0xF8FAFCFF);
+    }
+
+    // Projectiles
+    for (const auto& pr : game.projectiles()) {
+        SDL_Point p = toScreen(pr.pos);
+        setColor(pr.color);
+        fillCircle(p.x, p.y, static_cast<int>(pr.radius));
+    }
+
+    // Floating popups
+    for (const auto& f : game.popups()) {
+        SDL_Point p = toScreen(f.pos);
+        drawText(p.x - 24, p.y - 20, f.text, 2, f.color);
+    }
+}
+
+void Renderer::renderHud(const Game& game, int winW, int winH) {
+    const Champion* p = game.player();
+    if (!p) return;
+
+    // Top scoreboard bar
+    SDL_Rect topBar{winW / 2 - 260, 10, 520, 40};
+    setColor(0x0F172AD9);
+    SDL_RenderFillRect(sdl_, &topBar);
+    setColor(0x334155FF);
+    SDL_RenderDrawRect(sdl_, &topBar);
+
+    int mins = static_cast<int>(game.matchTime()) / 60;
+    int secs = static_cast<int>(game.matchTime()) % 60;
+    char buf[128];
+    std::snprintf(buf, sizeof(buf), "BLUE %d - %d RED   %02d:%02d   CS:%d   GOLD:%d",
+                  game.blueKills(), game.redKills(), mins, secs, p->cs, p->gold);
+    drawText(winW / 2 - 240, 22, buf, 2, 0xF8FAFCFF);
+
+    // Bottom Ability + Stats HUD
+    int hudW = 620, hudH = 96;
+    int hx = winW / 2 - hudW / 2;
+    int hy = winH - hudH - 12;
+    SDL_Rect hudBox{hx, hy, hudW, hudH};
+    setColor(0x0F172AE6);
+    SDL_RenderFillRect(sdl_, &hudBox);
+    setColor(0x334155FF);
+    SDL_RenderDrawRect(sdl_, &hudBox);
+
+    // HP & Mana bars
+    drawBar(hx + 16, hy + 14, 260, 16, p->hp / p->maxHp, 0x22C55EFF);
+    drawBar(hx + 16, hy + 34, 260, 12, p->mana / p->maxMana, 0x38BDF8FF);
+    drawText(hx + 20, hy + 54, "LVL " + std::to_string(p->level) + "  AD:" +
+             std::to_string(static_cast<int>(p->attackDamage)) + "  AP:" +
+             std::to_string(static_cast<int>(p->abilityPower)), 2, 0xCBD5E1FF);
+
+    // Q E R F (or Controller X Y B LB) ability slots
+    const char* keys[4] = {"Q", "E", "R", "F"};
+    float cds[4] = {p->cdQ, p->cdW, p->cdE, p->cdR};
+    for (int i = 0; i < 4; ++i) {
+        int ax = hx + 295 + i * 56;
+        int ay = hy + 14;
+        SDL_Rect slot{ax, ay, 48, 48};
+        bool ready = (cds[i] <= 0.0f);
+        setColor(ready ? 0x1E3A8AFF : 0x1E293BFF);
+        SDL_RenderFillRect(sdl_, &slot);
+        setColor(ready ? 0x60A5FAFF : 0x475569FF);
+        SDL_RenderDrawRect(sdl_, &slot);
+        drawText(ax + 16, ay + 14, keys[i], 3, ready ? 0xFFFFFFFF : 0x64748BFF);
+        if (!ready) {
+            drawText(ax + 10, ay + 52, std::to_string(static_cast<int>(std::ceil(cds[i]))) + "S", 2, 0xFACC15FF);
+        }
+    }
+
+    // Shop quick-buy hint
+    drawText(hx + 295, hy + 74, "1:+AD  2:+AP  3:+HP  (200G)", 2, p->gold >= 200 ? 0xFACC15FF : 0x64748BFF);
+
+    if (!p->alive) {
+        drawText(winW / 2 - 110, winH / 2 - 20,
+                 "RESPAWN IN " + std::to_string(static_cast<int>(std::ceil(p->respawnTimer))), 3, 0xF87171FF);
+    }
+}
+
+void Renderer::renderMinimap(const Game& game, int winW, int winH) {
+    const int size = 180;
+    const int mx = winW - size - 14;
+    const int my = winH - size - 14;
+
+    SDL_Rect bg{mx, my, size, size};
+    setColor(0x0B1320E6);
+    SDL_RenderFillRect(sdl_, &bg);
+    setColor(0x475569FF);
+    SDL_RenderDrawRect(sdl_, &bg);
+
+    float s = static_cast<float>(size) / Map::WORLD_SIZE;
+
+    // Lanes on minimap
+    setColor(0x334155FF);
+    SDL_RenderDrawLine(sdl_, mx + 14, my + size - 14, mx + 14, my + 14);
+    SDL_RenderDrawLine(sdl_, mx + 14, my + 14, mx + size - 14, my + 14);
+    SDL_RenderDrawLine(sdl_, mx + 14, my + size - 14, mx + size - 14, my + 14);
+    SDL_RenderDrawLine(sdl_, mx + 14, my + size - 14, mx + size - 14, my + size - 14);
+    SDL_RenderDrawLine(sdl_, mx + size - 14, my + size - 14, mx + size - 14, my + 14);
+
+    // Towers
+    for (const auto& t : game.towers()) {
+        if (!t.alive) continue;
+        int x = mx + static_cast<int>(t.pos.x * s);
+        int y = my + static_cast<int>(t.pos.y * s);
+        setColor(t.team == Team::Blue ? 0x3B82F6FF : 0xEF4444FF);
+        SDL_Rect r{x - 3, y - 3, 6, 6};
+        SDL_RenderFillRect(sdl_, &r);
+    }
+
+    // Minions
+    for (const auto& m : game.minions()) {
+        if (!m.alive) continue;
+        int x = mx + static_cast<int>(m.pos.x * s);
+        int y = my + static_cast<int>(m.pos.y * s);
+        setColor(m.team == Team::Blue ? 0x93C5FDFF : 0xFCA5A5FF);
+        SDL_RenderDrawPoint(sdl_, x, y);
+    }
+
+    // Champions
+    for (const auto& c : game.champions()) {
+        if (!c.alive) continue;
+        int x = mx + static_cast<int>(c.pos.x * s);
+        int y = my + static_cast<int>(c.pos.y * s);
+        setColor(c.isPlayer ? 0xFACC15FF : (c.team == Team::Blue ? 0x38BDF8FF : 0xF87171FF));
+        fillCircle(x, y, c.isPlayer ? 5 : 4);
+    }
+}
+
+void Renderer::renderEndBanner(const Game& game, int winW, int winH) {
+    bool win = (game.phase() == GamePhase::Victory);
+    SDL_Rect box{winW / 2 - 220, winH / 2 - 70, 440, 140};
+    setColor(0x0F172AF0);
+    SDL_RenderFillRect(sdl_, &box);
+    setColor(win ? 0xFACC15FF : 0xEF4444FF);
+    SDL_RenderDrawRect(sdl_, &box);
+
+    drawText(winW / 2 - 120, winH / 2 - 36, win ? "VICTORY!" : "DEFEAT!", 5, win ? 0xFACC15FF : 0xEF4444FF);
+    drawText(winW / 2 - 155, winH / 2 + 30, "PRESS ENTER OR A TO PLAY AGAIN", 2, 0xCBD5E1FF);
+}
+
+} // namespace ln

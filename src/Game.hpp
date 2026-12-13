@@ -1,0 +1,91 @@
+#pragma once
+
+#include "Map.hpp"
+#include "Types.hpp"
+#include <vector>
+
+namespace ln {
+
+enum class GamePhase : uint8_t {
+    ChampSelect = 0,
+    Playing = 1,
+    Victory = 2,
+    Defeat = 3
+};
+
+class Game {
+public:
+    Game();
+
+    void startMatch(ChampClass playerClass, Lane playerLane);
+    void update(float dt, const InputState& input);
+
+    GamePhase phase() const { return phase_; }
+    const Map& map() const { return map_; }
+    const std::vector<Champion>& champions() const { return champions_; }
+    const std::vector<Minion>& minions() const { return minions_; }
+    const std::vector<Tower>& towers() const { return towers_; }
+    const std::vector<JungleCamp>& jungle() const { return jungle_; }
+    const std::vector<Projectile>& projectiles() const { return projectiles_; }
+    const std::vector<ZoneEffect>& zones() const { return zones_; }
+    const std::vector<FloatingText>& popups() const { return popups_; }
+
+    const Champion* player() const;
+    float matchTime() const { return matchTime_; }
+    int blueKills() const { return blueKills_; }
+    int redKills() const { return redKills_; }
+    int blueTowersLeft() const;
+    int redTowersLeft() const;
+
+    // Champ select state
+    ChampClass selectedClass = ChampClass::Vanguard;
+    Lane selectedLane = Lane::Mid;
+
+private:
+    void spawnChampion(bool isPlayer, Team team, Lane lane, ChampClass cls);
+    void spawnMinionWave();
+    void updateChampion(Champion& c, float dt, const InputState* playerInput);
+    void computeAiInput(const Champion& c, InputState& outInput);
+    void performAutoAttack(Champion& c);
+    void castQ(Champion& c);
+    void castW(Champion& c);
+    void castE(Champion& c);
+    void castR(Champion& c);
+    void tryBuyUpgrade(Champion& c, int slot);
+
+    void updateMinions(float dt);
+    void updateTowers(float dt);
+    void updateJungle(float dt);
+    void updateProjectiles(float dt);
+    void updateZones(float dt);
+    void updatePopups(float dt);
+
+    void applyDamageToChampion(Champion& target, float dmg, int attackerChampId, Team attackerTeam);
+    void applyDamageToMinion(Minion& m, float dmg, int attackerChampId);
+    void applyDamageToTower(Tower& t, float dmg, int attackerChampId);
+    void applyDamageToJungle(JungleCamp& j, float dmg, int attackerChampId);
+    void awardXpNear(Vec2 pos, Team team, float amount);
+    void addPopup(Vec2 pos, const std::string& text, uint32_t color);
+
+    Champion* findChampById(int id);
+    Vec2 findNearestEnemyTarget(Vec2 pos, Team myTeam, float range) const;
+
+    Map map_;
+    GamePhase phase_ = GamePhase::ChampSelect;
+    float matchTime_ = 0.0f;
+    float waveTimer_ = 2.5f;
+    float passiveGoldTimer_ = 0.0f;
+    int nextEntityId_ = 1;
+    int blueKills_ = 0;
+    int redKills_ = 0;
+
+    std::vector<Champion> champions_;
+    std::vector<Minion> minions_;
+    std::vector<Tower> towers_;
+    std::vector<JungleCamp> jungle_;
+    std::vector<Projectile> projectiles_;
+    std::vector<ZoneEffect> zones_;
+    std::vector<FloatingText> popups_;
+};
+
+} // namespace ln

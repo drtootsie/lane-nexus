@@ -1,0 +1,200 @@
+#include "Game.hpp"
+#include "Renderer.hpp"
+#include <SDL2/SDL.h>
+#include <cmath>
+
+namespace {
+
+float axisNorm(Sint16 v) {
+    float f = static_cast<float>(v) / 32767.0f;
+    return (std::abs(f) < 0.18f) ? 0.0f : f;
+}
+
+} // namespace
+
+int main(int /*argc*/, char* /*argv*/[]) {
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) != 0) {
+        SDL_Log("SDL_Init failed: %s", SDL_GetError());
+        return 1;
+    }
+
+    int winW = 1280, winH = 720;
+    SDL_Window* window = SDL_CreateWindow(
+        "Lane Nexus — 3-Lane MOBA",
+        SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+        winW, winH,
+        SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI
+    );
+    if (!window) {
+        SDL_Log("CreateWindow failed: %s", SDL_GetError());
+        SDL_Quit();
+        return 1;
+    }
+
+    SDL_Renderer* sdl = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+    if (!sdl) {
+        SDL_Log("CreateRenderer failed: %s", SDL_GetError());
+        SDL_DestroyWindow(window);
+        SDL_Quit();
+        return 1;
+    }
+
+    SDL_GameController* pad = nullptr;
+    for (int i = 0; i < SDL_NumJoysticks(); ++i) {
+        if (SDL_IsGameController(i)) {
+            pad = SDL_GameControllerOpen(i);
+            if (pad) break;
+        }
+    }
+
+    ln::Game game;
+    ln::Renderer renderer(sdl);
+
+    bool running = true;
+    bool fullscreen = false;
+    bool prevBuy1 = false, prevBuy2 = false, prevBuy3 = false;
+    Uint64 prevTicks = SDL_GetPerformanceCounter();
+    const double freq = static_cast<double>(SDL_GetPerformanceFrequency());
+
+    while (running) {
+        SDL_Event ev;
+        while (SDL_PollEvent(&ev)) {
+            if (ev.type == SDL_QUIT) {
+                running = false;
+            } else if (ev.type == SDL_CONTROLLERDEVICEADDED && !pad) {
+                pad = SDL_GameControllerOpen(ev.cdevice.which);
+            } else if (ev.type == SDL_CONTROLLERDEVICEREMOVED && pad) {
+                SDL_GameControllerClose(pad);
+                pad = nullptr;
+            } else if (ev.type == SDL_KEYDOWN) {
+                if (ev.key.keysym.sym == SDLK_F11) {
+                    fullscreen = !fullscreen;
+                    SDL_SetWindowFullscreen(window, fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+                }
+                if (game.phase() == ln::GamePhase::ChampSelect) {
+                    if (ev.key.keysym.sym == SDLK_1) game.selectedClass = ln::ChampClass::Vanguard;
+                    if (ev.key.keysym.sym == SDLK_2) game.selectedClass = ln::ChampClass::Arcanist;
+                    if (ev.key.keysym.sym == SDLK_3) game.selectedClass = ln::ChampClass::Ranger;
+                    if (ev.key.keysym.sym == SDLK_4) game.selectedClass = ln::ChampClass::Shadow;
+                    if (ev.key.keysym.sym == SDLK_5) game.selectedClass = ln::ChampClass::Titan;
+                    if (ev.key.keysym.sym == SDLK_6) game.selectedClass = ln::ChampClass::Frost;
+                    if (ev.key.keysym.sym == SDLK_LEFT) {
+                        game.selectedLane = static_cast<ln::Lane>((static_cast<int>(game.selectedLane) + 2) % 3);
+                    }
+                    if (ev.key.keysym.sym == SDLK_RIGHT) {
+                        game.selectedLane = static_cast<ln::Lane>((static_cast<int>(game.selectedLane) + 1) % 3);
+                    }
+                    if (ev.key.keysym.sym == SDLK_RETURN || ev.key.keysym.sym == SDLK_SPACE) {
+                        game.startMatch(game.selectedClass, game.selectedLane);
+                    }
+                } else if (game.phase() == ln::GamePhase::Victory || game.phase() == ln::GamePhase::Defeat) {
+                    if (ev.key.keysym.sym == SDLK_RETURN) {
+                        game.startMatch(game.selectedClass, game.selectedLane);
+                    }
+                }
+            } else if (ev.type == SDL_CONTROLLERBUTTONDOWN) {
+                if (game.phase() == ln::GamePhase::ChampSelect) {
+                    if (ev.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_LEFT) {
+                        game.selectedClass = static_cast<ln::ChampClass>((static_cast<int>(game.selectedClass) + 5) % 6);
+                    }
+                    if (ev.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_RIGHT) {
+                        game.selectedClass = static_cast<ln::ChampClass>((static_cast<int>(game.selectedClass) + 1) % 6);
+                    }
+                    if (ev.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_UP ||
+                        ev.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_DOWN) {
+                        game.selectedLane = static_cast<ln::Lane>((static_cast<int>(game.selectedLane) + 1) % 3);
+                    }
+                    if (ev.cbutton.button == SDL_CONTROLLER_BUTTON_A ||
+                        ev.cbutton.button == SDL_CONTROLLER_BUTTON_START) {
+                        game.startMatch(game.selectedClass, game.selectedLane);
+                    }
+                } else if (game.phase() == ln::GamePhase::Victory || game.phase() == ln::GamePhase::Defeat) {
+                    if (ev.cbutton.button == SDL_CONTROLLER_BUTTON_A) {
+                        game.startMatch(game.selectedClass, game.selectedLane);
+                    }
+                }
+            }
+        }
+
+        SDL_GetWindowSize(window, &winW, &winH);
+
+        Uint64 now = SDL_GetPerformanceCounter();
+        float dt = static_cast<float>((now - prevTicks) / freq);
+        prevTicks = now;
+        if (dt > 0.05f) dt = 0.05f;
+
+        ln::InputState input;
+        const Uint8* kb = SDL_GetKeyboardState(nullptr);
+        if (kb[SDL_SCANCODE_W]) input.move.y -= 1.0f;
+        if (kb[SDL_SCANCODE_S]) input.move.y += 1.0f;
+        if (kb[SDL_SCANCODE_A]) input.move.x -= 1.0f;
+        if (kb[SDL_SCANCODE_D]) input.move.x += 1.0f;
+
+        int mx = 0, my = 0;
+        Uint32 mouseBtns = SDL_GetMouseState(&mx, &my);
+        if (const auto* p = game.player()) {
+            ln::Vec2 worldMouse{
+                renderer.cameraPos().x + (mx - winW * 0.5f),
+                renderer.cameraPos().y + (my - winH * 0.5f)
+            };
+            ln::Vec2 delta = worldMouse - p->pos;
+            if (delta.lenSq() > 4.0f) {
+                input.aim = delta.normalized();
+                input.hasAim = true;
+            }
+        }
+
+        input.attack = (mouseBtns & SDL_BUTTON(SDL_BUTTON_LEFT)) || kb[SDL_SCANCODE_SPACE];
+        // Keyboard abilities: Q / E / R / F (leaving WASD free for movement)
+        input.q = kb[SDL_SCANCODE_Q];
+        input.w = kb[SDL_SCANCODE_E];
+        input.e = kb[SDL_SCANCODE_R];
+        input.r = kb[SDL_SCANCODE_F];
+        input.recall = kb[SDL_SCANCODE_T];
+
+        bool b1 = kb[SDL_SCANCODE_1];
+        bool b2 = kb[SDL_SCANCODE_2];
+        bool b3 = kb[SDL_SCANCODE_3];
+
+        if (pad) {
+            float lx = axisNorm(SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTX));
+            float ly = axisNorm(SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTY));
+            if (lx != 0.0f || ly != 0.0f) input.move = {lx, ly};
+
+            float rx = axisNorm(SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_RIGHTX));
+            float ry = axisNorm(SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_RIGHTY));
+            if (rx != 0.0f || ry != 0.0f) {
+                input.aim = {rx, ry};
+                input.hasAim = true;
+            }
+
+            if (SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 8000 ||
+                SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_A)) {
+                input.attack = true;
+            }
+            if (SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_X)) input.q = true;
+            if (SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_Y)) input.w = true;
+            if (SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_B)) input.e = true;
+            if (SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_LEFTSHOULDER)) input.r = true;
+            if (SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_DPAD_DOWN)) input.recall = true;
+
+            b1 = b1 || SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_DPAD_LEFT);
+            b2 = b2 || SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_DPAD_UP);
+            b3 = b3 || SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_DPAD_RIGHT);
+        }
+
+        input.buy1 = b1 && !prevBuy1;
+        input.buy2 = b2 && !prevBuy2;
+        input.buy3 = b3 && !prevBuy3;
+        prevBuy1 = b1; prevBuy2 = b2; prevBuy3 = b3;
+
+        game.update(dt, input);
+        renderer.render(game, winW, winH);
+    }
+
+    if (pad) SDL_GameControllerClose(pad);
+    SDL_DestroyRenderer(sdl);
+    SDL_DestroyWindow(window);
+    SDL_Quit();
+    return 0;
+}

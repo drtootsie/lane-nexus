@@ -1,0 +1,41 @@
+name: Build Lane Nexus
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install SDL2
+        run: sudo apt-get update && sudo apt-get install -y cmake pkg-config libsdl2-dev
+      - name: Configure & Build
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lane-nexus-linux
+          path: build/lane_nexus
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download SDL2 Dev (VC)
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "https://github.com/libsdl-org/SDL/releases/download/release-2.30.10/SDL2-devel-2.30.10-VC.zip" -OutFile sdl2.zip
+          Expand-Archive sdl2.zip -DestinationPath C:\sdl2
+      - name: Configure & Build
+        shell: pwsh
+        run: |
+          cmake -B build -DSDL2_DIR=C:\sdl2\SDL2-2.30.10\cmake
+          cmake --build build --config Release
+          Copy-Item C:\sdl2\SDL2-2.30.10\lib\x64\SDL2.dll build\Release\
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lane-nexus-windows
+          path: build/Release/

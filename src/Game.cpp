@@ -1,0 +1,1121 @@
+#include "Game.hpp"
+#include <algorithm>
+#include <cstdio>
+
+namespace ln {
+
+Game::Game() {
+    map_.createInitialTowers(towers_);
+    map_.createInitialJungle(jungle_);
+}
+
+void Game::startMatch(ChampClass playerClass, Lane playerLane) {
+    selectedClass = playerClass;
+    selectedLane = playerLane;
+    phase_ = GamePhase::Playing;
+    matchTime_ = 0.0f;
+    waveTimer_ = 2.0f;
+    passiveGoldTimer_ = 0.0f;
+    nextEntityId_ = 1;
+    blueKills_ = 0;
+    redKills_ = 0;
+
+    champions_.clear();
+    minions_.clear();
+    projectiles_.clear();
+    zones_.clear();
+    popups_.clear();
+    map_.createInitialTowers(towers_);
+    map_.createInitialJungle(jungle_);
+
+    // Spawn Blue Team (Player + 2 AI allies in other lanes)
+    spawnChampion(true, Team::Blue, playerLane, playerClass);
+    int aiIdx = 0;
+    for (int l = 0; l < 3; ++l) {
+        Lane lane = static_cast<Lane>(l);
+        if (lane == playerLane) continue;
+        ChampClass cls = static_cast<ChampClass>((static_cast<int>(playerClass) + 1 + aiIdx) % 6);
+        spawnChampion(false, Team::Blue, lane, cls);
+        aiIdx++;
+    }
+
+    // Spawn Red Team (3 AI champions, one per lane)
+    spawnChampion(false, Team::Red, Lane::Top, ChampClass::Titan);
+    spawnChampion(false, Team::Red, Lane::Mid, ChampClass::Shadow);
+    spawnChampion(false, Team::Red, Lane::Bot, ChampClass::Frost);
+}
+
+void Game::spawnChampion(bool isPlayer, Team team, Lane lane, ChampClass cls) {
+    Champion c;
+    c.id = nextEntityId_++;
+    c.isPlayer = isPlayer;
+    c.team = team;
+    c.assignedLane = lane;
+    c.archetype = cls;
+    c.pos = (team == Team::Blue) ? map_.blueBase() : map_.redBase();
+    // Slight offset in base so allies don't stack
+    c.pos.x += (static_cast<int>(lane) - 1) * 45.0f;
+    c.pos.y += (static_cast<int>(lane) - 1) * 45.0f;
+    c.aimDir = (team == Team::Blue) ? Vec2{0.707f, -0.707f} : Vec2{-0.707f, 0.707f};
+
+    if (cls == ChampClass::Vanguard) {
+        c.name = isPlayer ? "Garen-X" : "Vanguard";
+        c.maxHp = 780.0f; c.maxMana = 300.0f; c.moveSpeed = 245.0f;
+        c.attackDamage = 68.0f; c.abilityPower = 15.0f; c.attackRange = 85.0f; c.attackSpeed = 1.05f;
+        c.maxCdQ = 5.0f; c.maxCdW = 9.0f; c.maxCdE = 8.0f; c.maxCdR = 22.0f;
+    } else if (cls == ChampClass::Arcanist) {
+        c.name = isPlayer ? "Lux-X" : "Arcanist";
+        c.maxHp = 580.0f; c.maxMana = 460.0f; c.moveSpeed = 230.0f;
+        c.attackDamage = 48.0f; c.abilityPower = 45.0f; c.attackRange = 245.0f; c.attackSpeed = 0.95f;
+        c.maxCdQ = 4.5f; c.maxCdW = 8.5f; c.maxCdE = 9.5f; c.maxCdR = 20.0f;
+    } else if (cls == ChampClass::Ranger) {
+        c.name = isPlayer ? "Ez-X" : "Ranger";
+        c.maxHp = 610.0f; c.maxMana = 380.0f; c.moveSpeed = 250.0f;
+        c.attackDamage = 64.0f; c.abilityPower = 20.0f; c.attackRange = 265.0f; c.attackSpeed = 1.25f;
+        c.maxCdQ = 3.5f; c.maxCdW = 8.0f; c.maxCdE = 7.5f; c.maxCdR = 20.0f;
+    } else if (cls == ChampClass::Shadow) {
+        c.name = isPlayer ? "Zed-X" : "Shadow";
+        c.maxHp = 620.0f; c.maxMana = 320.0f; c.moveSpeed = 275.0f;
+        c.attackDamage = 76.0f; c.abilityPower = 10.0f; c.attackRange = 92.0f; c.attackSpeed = 1.20f;
+        c.maxCdQ = 3.5f; c.maxCdW = 7.0f; c.maxCdE = 6.5f; c.maxCdR = 18.0f;
+    } else if (cls == ChampClass::Titan) {
+        c.name = isPlayer ? "Malph-X" : "Titan";
+        c.maxHp = 940.0f; c.maxMana = 340.0f; c.moveSpeed = 225.0f;
+        c.attackDamage = 58.0f; c.abilityPower = 35.0f; c.attackRange = 85.0f; c.attackSpeed = 0.90f;
+        c.maxCdQ = 5.5f; c.maxCdW = 9.0f; c.maxCdE = 7.5f; c.maxCdR = 22.0f;
+    } else { // Frost
+        c.name = isPlayer ? "Ashe-X" : "Frost";
+        c.maxHp = 590.0f; c.maxMana = 410.0f; c.moveSpeed = 242.0f;
+        c.attackDamage = 60.0f; c.abilityPower = 30.0f; c.attackRange = 260.0f; c.attackSpeed = 1.18f;
+        c.maxCdQ = 4.0f; c.maxCdW = 8.5f; c.maxCdE = 9.0f; c.maxCdR = 22.0f;
+    }
+    c.hp = c.maxHp;
+    c.mana = c.maxMana;
+    champions_.push_back(c);
+}
+
+const Champion* Game::player() const {
+    for (const auto& c : champions_) {
+        if (c.isPlayer) return &c;
+    }
+    return nullptr;
+}
+
+int Game::blueTowersLeft() const {
+    int count = 0;
+    for (const auto& t : towers_) if (t.alive && t.team == Team::Blue) count++;
+    return count;
+}
+
+int Game::redTowersLeft() const {
+    int count = 0;
+    for (const auto& t : towers_) if (t.alive && t.team == Team::Red) count++;
+    return count;
+}
+
+void Game::update(float dt, const InputState& input) {
+    if (phase_ != GamePhase::Playing) return;
+
+    matchTime_ += dt;
+    waveTimer_ -= dt;
+    if (waveTimer_ <= 0.0f) {
+        spawnMinionWave();
+        waveTimer_ = 22.0f;
+    }
+
+    passiveGoldTimer_ += dt;
+    if (passiveGoldTimer_ >= 1.0f) {
+        passiveGoldTimer_ -= 1.0f;
+        for (auto& c : champions_) c.gold += 3;
+    }
+
+    for (auto& c : champions_) {
+        if (c.isPlayer) {
+            updateChampion(c, dt, &input);
+        } else {
+            InputState aiIn;
+            computeAiInput(c, aiIn);
+            updateChampion(c, dt, &aiIn);
+        }
+    }
+
+    updateMinions(dt);
+    updateTowers(dt);
+    updateJungle(dt);
+    updateProjectiles(dt);
+    updateZones(dt);
+    updatePopups(dt);
+
+    // Cleanup dead minions & expired projectiles/zones/popups
+    minions_.erase(std::remove_if(minions_.begin(), minions_.end(),
+        [](const Minion& m) { return !m.alive; }), minions_.end());
+    projectiles_.erase(std::remove_if(projectiles_.begin(), projectiles_.end(),
+        [](const Projectile& p) { return p.life <= 0.0f; }), projectiles_.end());
+    zones_.erase(std::remove_if(zones_.begin(), zones_.end(),
+        [](const ZoneEffect& z) { return z.timer <= 0.0f; }), zones_.end());
+    popups_.erase(std::remove_if(popups_.begin(), popups_.end(),
+        [](const FloatingText& f) { return f.timer <= 0.0f; }), popups_.end());
+
+    // Check Nexus win/loss
+    for (const auto& t : towers_) {
+        if (t.tier == 4 && !t.alive) {
+            phase_ = (t.team == Team::Red) ? GamePhase::Victory : GamePhase::Defeat;
+            break;
+        }
+    }
+}
+
+void Game::spawnMinionWave() {
+    for (int t = 0; t < 2; ++t) {
+        Team team = static_cast<Team>(t);
+        Vec2 spawn = (team == Team::Blue) ? map_.blueBase() : map_.redBase();
+        for (int l = 0; l < 3; ++l) {
+            Lane lane = static_cast<Lane>(l);
+            for (int i = 0; i < 5; ++i) {
+                Minion m;
+                m.id = nextEntityId_++;
+                m.team = team;
+                m.lane = lane;
+                m.isCaster = (i >= 3);
+                m.pos = spawn + Vec2{static_cast<float>((i - 2) * 26), static_cast<float>((l - 1) * 22)};
+                m.maxHp = m.isCaster ? 185.0f : 310.0f;
+                m.hp = m.maxHp;
+                m.attackDamage = m.isCaster ? 28.0f : 19.0f;
+                m.attackRange = m.isCaster ? 185.0f : 55.0f;
+                m.speed = 135.0f;
+                minions_.push_back(m);
+            }
+        }
+    }
+}
+
+void Game::updateChampion(Champion& c, float dt, const InputState* in) {
+    if (!c.alive) {
+        c.respawnTimer -= dt;
+        if (c.respawnTimer <= 0.0f) {
+            c.alive = true;
+            c.hp = c.maxHp;
+            c.mana = c.maxMana;
+            c.pos = (c.team == Team::Blue) ? map_.blueBase() : map_.redBase();
+            c.stunTimer = 0.0f;
+            c.recallTimer = 0.0f;
+        }
+        return;
+    }
+
+    // Cooldowns & regen
+    c.aaCooldown = std::max(0.0f, c.aaCooldown - dt);
+    c.cdQ = std::max(0.0f, c.cdQ - dt);
+    c.cdW = std::max(0.0f, c.cdW - dt);
+    c.cdE = std::max(0.0f, c.cdE - dt);
+    c.cdR = std::max(0.0f, c.cdR - dt);
+    c.stunTimer = std::max(0.0f, c.stunTimer - dt);
+    c.slowTimer = std::max(0.0f, c.slowTimer - dt);
+    c.mana = std::min(c.maxMana, c.mana + (6.5f + c.level * 0.6f) * dt);
+
+    if (c.shieldTimer > 0.0f) {
+        c.shieldTimer -= dt;
+        if (c.shieldTimer <= 0.0f) c.shield = 0.0f;
+    }
+
+    // Base fountain healing
+    Vec2 base = (c.team == Team::Blue) ? map_.blueBase() : map_.redBase();
+    if (dist(c.pos, base) < 220.0f) {
+        c.hp = std::min(c.maxHp, c.hp + 95.0f * dt);
+        c.mana = std::min(c.maxMana, c.mana + 95.0f * dt);
+    } else {
+        c.hp = std::min(c.maxHp, c.hp + (2.5f + c.armorTier * 2.5f) * dt);
+    }
+
+    // Whirlwind spin (Vanguard E)
+    if (c.spinTimer > 0.0f) {
+        float prevTick = std::floor(c.spinTimer * 4.0f);
+        c.spinTimer -= dt;
+        float nextTick = std::floor(c.spinTimer * 4.0f);
+        if (nextTick < prevTick) {
+            float spinDmg = 34.0f + c.attackDamage * 0.45f;
+            for (auto& m : minions_) {
+                if (m.alive && m.team != c.team && dist(c.pos, m.pos) < 125.0f) {
+                    applyDamageToMinion(m, spinDmg, c.id);
+                }
+            }
+            for (auto& e : champions_) {
+                if (e.alive && e.team != c.team && dist(c.pos, e.pos) < 125.0f) {
+                    applyDamageToChampion(e, spinDmg, c.id, c.team);
+                }
+            }
+            for (auto& j : jungle_) {
+                if (j.alive && dist(c.pos, j.pos) < 125.0f) {
+                    applyDamageToJungle(j, spinDmg, c.id);
+                }
+            }
+        }
+    }
+
+    if (!in || c.stunTimer > 0.0f) return;
+
+    // Shop buys
+    if (in->buy1) tryBuyUpgrade(c, 1);
+    if (in->buy2) tryBuyUpgrade(c, 2);
+    if (in->buy3) tryBuyUpgrade(c, 3);
+
+    // Movement cancels recall
+    if (in->move.lenSq() > 0.05f) {
+        c.recallTimer = 0.0f;
+        Vec2 moveDir = in->move.normalized();
+        float spd = c.moveSpeed * (c.slowTimer > 0.0f ? 0.62f : 1.0f);
+        c.pos += moveDir * (spd * dt);
+        c.pos = map_.resolveWallCollision(c.pos, c.radius);
+        if (!in->hasAim) {
+            c.aimDir = moveDir;
+        }
+    } else if (in->recall && c.recallTimer <= 0.0f) {
+        c.recallTimer = 2.5f;
+        addPopup(c.pos, "RECALLING...", 0x38BDF8FF);
+    }
+
+    if (c.recallTimer > 0.0f) {
+        c.recallTimer -= dt;
+        if (c.recallTimer <= 0.0f) {
+            c.pos = base;
+            addPopup(c.pos, "BASE!", 0x38BDF8FF);
+        }
+    }
+
+    if (in->hasAim && in->aim.lenSq() > 0.04f) {
+        c.aimDir = in->aim.normalized();
+    }
+
+    if (in->attack && c.aaCooldown <= 0.0f) performAutoAttack(c);
+    if (in->q && c.cdQ <= 0.0f) castQ(c);
+    if (in->w && c.cdW <= 0.0f) castW(c);
+    if (in->e && c.cdE <= 0.0f) castE(c);
+    if (in->r && c.cdR <= 0.0f) castR(c);
+}
+
+void Game::computeAiInput(const Champion& c, InputState& out) {
+    // Auto-buy upgrades when AI has >= 220 gold
+    if (c.gold >= 220) {
+        if (c.archetype == ChampClass::Arcanist) out.buy2 = true;
+        else if (c.hp < c.maxHp * 0.6f) out.buy3 = true;
+        else out.buy1 = true;
+    }
+
+    // Low HP? Retreat toward base
+    Vec2 base = (c.team == Team::Blue) ? map_.blueBase() : map_.redBase();
+    if (c.hp < c.maxHp * 0.25f) {
+        out.move = (base - c.pos).normalized();
+        return;
+    }
+
+    // Find nearest enemy champion or minion or tower
+    const auto& wps = map_.laneWaypoints(c.team, c.assignedLane);
+    Vec2 targetPos = wps.back();
+    float minWpDist = 1e9f;
+    size_t bestIdx = 0;
+    for (size_t i = 0; i < wps.size(); ++i) {
+        float d = dist(c.pos, wps[i]);
+        if (d < minWpDist) {
+            minWpDist = d;
+            bestIdx = i;
+        }
+    }
+    if (bestIdx + 1 < wps.size()) targetPos = wps[bestIdx + 1];
+
+    // Look for nearby enemy champion
+    float bestEnemyDist = 420.0f;
+    Vec2 enemyPos{};
+    bool hasEnemyChamp = false;
+    for (const auto& e : champions_) {
+        if (!e.alive || e.team == c.team) continue;
+        float d = dist(c.pos, e.pos);
+        if (d < bestEnemyDist) {
+            bestEnemyDist = d;
+            enemyPos = e.pos;
+            hasEnemyChamp = true;
+        }
+    }
+
+    // Look for nearby enemy minion or tower
+    float bestUnitDist = 360.0f;
+    Vec2 unitPos{};
+    bool hasEnemyUnit = false;
+    for (const auto& m : minions_) {
+        if (!m.alive || m.team == c.team) continue;
+        float d = dist(c.pos, m.pos);
+        if (d < bestUnitDist) {
+            bestUnitDist = d;
+            unitPos = m.pos;
+            hasEnemyUnit = true;
+        }
+    }
+    for (const auto& t : towers_) {
+        if (!t.alive || t.team == c.team) continue;
+        float d = dist(c.pos, t.pos);
+        if (d < bestUnitDist) {
+            bestUnitDist = d;
+            unitPos = t.pos;
+            hasEnemyUnit = true;
+        }
+    }
+
+    if (hasEnemyChamp) {
+        Vec2 toE = (enemyPos - c.pos);
+        out.aim = toE.normalized();
+        out.hasAim = true;
+        float desired = c.attackRange * 0.85f;
+        if (bestEnemyDist > desired) out.move = out.aim;
+        else if (bestEnemyDist < desired * 0.55f) out.move = out.aim * -1.0f;
+
+        if (bestEnemyDist <= c.attackRange + 25.0f) out.attack = true;
+        if (bestEnemyDist < 340.0f && c.cdQ <= 0.0f) out.q = true;
+        if (bestEnemyDist < 220.0f && c.cdE <= 0.0f) out.e = true;
+        if (bestEnemyDist < 260.0f && c.cdW <= 0.0f) out.w = true;
+        if (bestEnemyDist < 320.0f && c.cdR <= 0.0f) out.r = true;
+    } else if (hasEnemyUnit) {
+        Vec2 toU = (unitPos - c.pos);
+        out.aim = toU.normalized();
+        out.hasAim = true;
+        if (bestUnitDist > c.attackRange * 0.9f) out.move = out.aim;
+        if (bestUnitDist <= c.attackRange + 20.0f) out.attack = true;
+    } else {
+        out.move = (targetPos - c.pos).normalized();
+    }
+}
+
+void Game::performAutoAttack(Champion& c) {
+    c.aaCooldown = 1.0f / std::max(0.4f, c.attackSpeed);
+
+    if (c.archetype == ChampClass::Vanguard ||
+        c.archetype == ChampClass::Shadow ||
+        c.archetype == ChampClass::Titan) {
+        // Melee cleave in front arc
+        bool hitAny = false;
+        for (auto& e : champions_) {
+            if (e.alive && e.team != c.team && dist(c.pos, e.pos) <= c.attackRange + e.radius) {
+                applyDamageToChampion(e, c.attackDamage, c.id, c.team);
+                hitAny = true;
+                break;
+            }
+        }
+        if (!hitAny) {
+            for (auto& m : minions_) {
+                if (m.alive && m.team != c.team && dist(c.pos, m.pos) <= c.attackRange + m.radius) {
+                    applyDamageToMinion(m, c.attackDamage, c.id);
+                    hitAny = true;
+                    break;
+                }
+            }
+        }
+        if (!hitAny) {
+            for (auto& t : towers_) {
+                if (t.alive && t.team != c.team && dist(c.pos, t.pos) <= c.attackRange + t.radius) {
+                    applyDamageToTower(t, c.attackDamage, c.id);
+                    hitAny = true;
+                    break;
+                }
+            }
+        }
+        if (!hitAny) {
+            for (auto& j : jungle_) {
+                if (j.alive && dist(c.pos, j.pos) <= c.attackRange + j.radius) {
+                    applyDamageToJungle(j, c.attackDamage, c.id);
+                    break;
+                }
+            }
+        }
+    } else {
+        // Ranged auto-attack projectile aimed along aimDir (with slight auto-assist)
+        Vec2 dir = c.aimDir;
+        Vec2 nearest = findNearestEnemyTarget(c.pos, c.team, c.attackRange + 35.0f);
+        if (nearest.lenSq() > 0.1f) {
+            dir = (nearest - c.pos).normalized();
+        }
+        Projectile p;
+        p.id = nextEntityId_++;
+        p.ownerId = c.id;
+        p.team = c.team;
+        p.pos = c.pos + dir * 24.0f;
+        p.vel = dir * 640.0f;
+        p.radius = 7.0f;
+        p.damage = c.attackDamage;
+        p.life = (c.attackRange + 50.0f) / 640.0f;
+        p.color = (c.team == Team::Blue) ? 0x60A5FAFF : 0xF87171FF;
+        projectiles_.push_back(p);
+    }
+}
+
+void Game::castQ(Champion& c) {
+    if (c.mana < 40.0f) return;
+    c.mana -= 40.0f;
+    c.cdQ = c.maxCdQ;
+
+    if (c.archetype == ChampClass::Vanguard ||
+        c.archetype == ChampClass::Shadow ||
+        c.archetype == ChampClass::Titan) {
+        // Dash Strike forward + burst damage
+        c.pos += c.aimDir * 145.0f;
+        c.pos = map_.resolveWallCollision(c.pos, c.radius);
+        float dmg = 85.0f + c.attackDamage * 0.9f;
+        for (auto& e : champions_) {
+            if (e.alive && e.team != c.team && dist(c.pos, e.pos) < 95.0f) {
+                applyDamageToChampion(e, dmg, c.id, c.team);
+            }
+        }
+        for (auto& m : minions_) {
+            if (m.alive && m.team != c.team && dist(c.pos, m.pos) < 95.0f) {
+                applyDamageToMinion(m, dmg, c.id);
+            }
+        }
+        addPopup(c.pos, "STRIKE!", 0xFBBF24FF);
+    } else if (c.archetype == ChampClass::Arcanist) {
+        // Arcane Binding Orb (stuns 1.0s)
+        Projectile p;
+        p.id = nextEntityId_++;
+        p.ownerId = c.id;
+        p.team = c.team;
+        p.pos = c.pos + c.aimDir * 24.0f;
+        p.vel = c.aimDir * 560.0f;
+        p.radius = 12.0f;
+        p.damage = 75.0f + c.abilityPower * 1.1f;
+        p.stunDuration = 1.0f;
+        p.life = 0.95f;
+        p.color = 0xC084FCFF;
+        projectiles_.push_back(p);
+    } else if (c.archetype == ChampClass::Ranger) {
+        // Ranger Piercing Bolt
+        Projectile p;
+        p.id = nextEntityId_++;
+        p.ownerId = c.id;
+        p.team = c.team;
+        p.pos = c.pos + c.aimDir * 24.0f;
+        p.vel = c.aimDir * 780.0f;
+        p.radius = 10.0f;
+        p.damage = 80.0f + c.attackDamage * 1.15f;
+        p.piercing = true;
+        p.life = 0.75f;
+        p.color = 0xFACC15FF;
+        projectiles_.push_back(p);
+    } else if (c.archetype == ChampClass::Shadow) {
+        // Razor Shuriken (fast piercing)
+        Projectile p;
+        p.id = nextEntityId_++;
+        p.ownerId = c.id;
+        p.team = c.team;
+        p.pos = c.pos + c.aimDir * 22.0f;
+        p.vel = c.aimDir * 840.0f;
+        p.radius = 10.0f;
+        p.damage = 88.0f + c.attackDamage * 1.25f;
+        p.piercing = true;
+        p.life = 0.68f;
+        p.color = 0xEF4444FF;
+        projectiles_.push_back(p);
+    } else if (c.archetype == ChampClass::Titan) {
+        // Seismic Shard (slows target)
+        Projectile p;
+        p.id = nextEntityId_++;
+        p.ownerId = c.id;
+        p.team = c.team;
+        p.pos = c.pos + c.aimDir * 24.0f;
+        p.vel = c.aimDir * 600.0f;
+        p.radius = 13.0f;
+        p.damage = 75.0f + c.abilityPower * 1.0f;
+        p.slowDuration = 2.0f;
+        p.life = 0.85f;
+        p.color = 0xD97706FF;
+        projectiles_.push_back(p);
+    } else { // Frost
+        // Frost Arrow (slows target)
+        Projectile p;
+        p.id = nextEntityId_++;
+        p.ownerId = c.id;
+        p.team = c.team;
+        p.pos = c.pos + c.aimDir * 24.0f;
+        p.vel = c.aimDir * 740.0f;
+        p.radius = 10.0f;
+        p.damage = 72.0f + c.attackDamage * 1.05f;
+        p.slowDuration = 2.0f;
+        p.life = 0.85f;
+        p.color = 0x38BDF8FF;
+        projectiles_.push_back(p);
+    }
+}
+
+void Game::castW(Champion& c) {
+    if (c.mana < 50.0f) return;
+    c.mana -= 50.0f;
+    c.cdW = c.maxCdW;
+
+    if (c.archetype == ChampClass::Vanguard ||
+        c.archetype == ChampClass::Shadow ||
+        c.archetype == ChampClass::Titan) {
+        c.shield = 160.0f + c.level * 18.0f;
+        c.shieldTimer = 3.0f;
+        addPopup(c.pos, "SHIELD!", 0x38BDF8FF);
+    } else if (c.archetype == ChampClass::Arcanist) {
+        c.shield = 135.0f + c.abilityPower * 0.9f;
+        c.shieldTimer = 3.0f;
+        addPopup(c.pos, "BARRIER!", 0xE879F9FF);
+    } else if (c.archetype == ChampClass::Ranger) {
+        // Ranger Blink Step
+        c.pos += c.aimDir * 175.0f;
+        c.pos = map_.resolveWallCollision(c.pos, c.radius);
+        addPopup(c.pos, "BLINK!", 0x34D399FF);
+    } else if (c.archetype == ChampClass::Shadow) {
+        // Shadow Step dash + stealth shield
+        c.pos += c.aimDir * 195.0f;
+        c.pos = map_.resolveWallCollision(c.pos, c.radius);
+        c.shield = 110.0f + c.level * 12.0f;
+        c.shieldTimer = 2.0f;
+        addPopup(c.pos, "SHADOW!", 0xF87171FF);
+    } else if (c.archetype == ChampClass::Titan) {
+        c.shield = 230.0f + c.level * 24.0f;
+        c.shieldTimer = 3.5f;
+        addPopup(c.pos, "GRANITE!", 0xF59E0BFF);
+    } else { // Frost
+        c.shield = 140.0f + c.abilityPower * 0.8f;
+        c.shieldTimer = 2.8f;
+        addPopup(c.pos, "ICE ARMOR!", 0x7DD3FCFF);
+    }
+}
+
+void Game::castE(Champion& c) {
+    if (c.mana < 55.0f) return;
+    c.mana -= 55.0f;
+    c.cdE = c.maxCdE;
+
+    if (c.archetype == ChampClass::Vanguard ||
+        c.archetype == ChampClass::Shadow ||
+        c.archetype == ChampClass::Titan) {
+        c.spinTimer = 2.0f;
+        addPopup(c.pos, "WHIRLWIND!", 0xFB923CFF);
+    } else if (c.archetype == ChampClass::Arcanist) {
+        ZoneEffect z;
+        z.ownerId = c.id;
+        z.team = c.team;
+        z.pos = c.pos + c.aimDir * 210.0f;
+        z.radius = 120.0f;
+        z.timer = 2.2f;
+        z.dps = 85.0f + c.abilityPower * 0.9f;
+        z.color = 0xA855F7FF;
+        zones_.push_back(z);
+    } else if (c.archetype == ChampClass::Ranger || c.archetype == ChampClass::Shadow) {
+        // 3-shot Volley / Blade Fan
+        uint32_t col = (c.archetype == ChampClass::Shadow) ? 0xFB7185FF : 0x4ADE80FF;
+        for (int i = -1; i <= 1; ++i) {
+            float angle = std::atan2(c.aimDir.y, c.aimDir.x) + i * 0.22f;
+            Vec2 d{std::cos(angle), std::sin(angle)};
+            Projectile p;
+            p.id = nextEntityId_++;
+            p.ownerId = c.id;
+            p.team = c.team;
+            p.pos = c.pos + d * 24.0f;
+            p.vel = d * 680.0f;
+            p.radius = 9.0f;
+            p.damage = 58.0f + c.attackDamage * 0.80f;
+            p.life = 0.65f;
+            p.color = col;
+            projectiles_.push_back(p);
+        }
+    } else if (c.archetype == ChampClass::Titan) {
+        // Ground Slam AoE around self
+        ZoneEffect z;
+        z.ownerId = c.id;
+        z.team = c.team;
+        z.pos = c.pos;
+        z.radius = 150.0f;
+        z.timer = 0.45f;
+        z.dps = (120.0f + c.maxHp * 0.08f) * 2.2f;
+        z.color = 0xD97706FF;
+        zones_.push_back(z);
+        addPopup(c.pos, "SLAM!", 0xFBBF24FF);
+    } else { // Frost
+        // Glacial Storm AoE zone at aim point
+        ZoneEffect z;
+        z.ownerId = c.id;
+        z.team = c.team;
+        z.pos = c.pos + c.aimDir * 220.0f;
+        z.radius = 135.0f;
+        z.timer = 2.6f;
+        z.dps = 75.0f + c.abilityPower * 0.85f;
+        z.color = 0x38BDF8FF;
+        zones_.push_back(z);
+    }
+}
+
+void Game::castR(Champion& c) {
+    if (c.mana < 80.0f) return;
+    c.mana -= 80.0f;
+    c.cdR = c.maxCdR;
+
+    if (c.archetype == ChampClass::Vanguard ||
+        c.archetype == ChampClass::Shadow ||
+        c.archetype == ChampClass::Titan) {
+        // Judgment Slam AoE around self
+        float dmg = 190.0f + c.attackDamage * 1.4f;
+        ZoneEffect z;
+        z.ownerId = c.id;
+        z.team = c.team;
+        z.pos = c.pos + c.aimDir * 55.0f;
+        z.radius = 155.0f;
+        z.timer = 0.45f;
+        z.dps = dmg * 2.1f;
+        z.color = 0xF59E0BFF;
+        zones_.push_back(z);
+        addPopup(c.pos, "DEMACIA!", 0xFBBF24FF);
+    } else if (c.archetype == ChampClass::Shadow) {
+        // Death Mark dash + burst AoE
+        c.pos += c.aimDir * 230.0f;
+        c.pos = map_.resolveWallCollision(c.pos, c.radius);
+        ZoneEffect z;
+        z.ownerId = c.id;
+        z.team = c.team;
+        z.pos = c.pos;
+        z.radius = 140.0f;
+        z.timer = 0.45f;
+        z.dps = (210.0f + c.attackDamage * 1.5f) * 2.2f;
+        z.color = 0xEF4444FF;
+        zones_.push_back(z);
+        addPopup(c.pos, "DEATH MARK!", 0xF87171FF);
+    } else if (c.archetype == ChampClass::Titan) {
+        // Unstoppable Force charge + AoE stun
+        c.pos += c.aimDir * 250.0f;
+        c.pos = map_.resolveWallCollision(c.pos, c.radius);
+        float dmg = 175.0f + c.abilityPower * 1.2f;
+        for (auto& e : champions_) {
+            if (e.alive && e.team != c.team && dist(c.pos, e.pos) < 155.0f) {
+                applyDamageToChampion(e, dmg, c.id, c.team);
+                e.stunTimer = std::max(e.stunTimer, 1.4f);
+            }
+        }
+        addPopup(c.pos, "UNSTOPPABLE!", 0xF59E0BFF);
+    } else if (c.archetype == ChampClass::Frost) {
+        // Enchanted Crystal Arrow (long range + 1.6s stun)
+        Projectile p;
+        p.id = nextEntityId_++;
+        p.ownerId = c.id;
+        p.team = c.team;
+        p.pos = c.pos + c.aimDir * 28.0f;
+        p.vel = c.aimDir * 820.0f;
+        p.radius = 20.0f;
+        p.damage = 200.0f + c.abilityPower * 1.3f;
+        p.stunDuration = 1.6f;
+        p.isUlt = true;
+        p.life = 1.8f;
+        p.color = 0x7DD3FCFF;
+        projectiles_.push_back(p);
+        addPopup(c.pos, "CRYSTAL ARROW!", 0x7DD3FCFF);
+    } else {
+        // Massive Ult Beam / Trueshot Barrage
+        Projectile p;
+        p.id = nextEntityId_++;
+        p.ownerId = c.id;
+        p.team = c.team;
+        p.pos = c.pos + c.aimDir * 28.0f;
+        p.vel = c.aimDir * 920.0f;
+        p.radius = 22.0f;
+        p.damage = 210.0f + c.abilityPower * 1.5f + c.attackDamage * 0.9f;
+        p.piercing = true;
+        p.isUlt = true;
+        p.life = 1.4f;
+        p.color = (c.archetype == ChampClass::Arcanist) ? 0xF472B6FF : 0x38BDF8FF;
+        projectiles_.push_back(p);
+        addPopup(c.pos, "ULTIMATE!", 0xF472B6FF);
+    }
+}
+
+void Game::tryBuyUpgrade(Champion& c, int slot) {
+    constexpr int COST = 200;
+    if (c.gold < COST) return;
+    c.gold -= COST;
+    if (slot == 1) {
+        c.swordTier++;
+        c.attackDamage += 16.0f;
+        c.attackSpeed += 0.12f;
+        addPopup(c.pos, "+16 AD", 0xF87171FF);
+    } else if (slot == 2) {
+        c.tomeTier++;
+        c.abilityPower += 24.0f;
+        c.maxMana += 60.0f;
+        c.mana = std::min(c.maxMana, c.mana + 60.0f);
+        addPopup(c.pos, "+24 AP", 0xC084FCFF);
+    } else if (slot == 3) {
+        c.armorTier++;
+        c.maxHp += 150.0f;
+        c.hp += 150.0f;
+        addPopup(c.pos, "+150 HP", 0x4ADE80FF);
+    }
+}
+
+void Game::updateMinions(float dt) {
+    for (auto& m : minions_) {
+        if (!m.alive) continue;
+        m.attackCooldown = std::max(0.0f, m.attackCooldown - dt);
+
+        // Find nearest enemy target in aggro range
+        float bestDist = 220.0f;
+        Minion* targetM = nullptr;
+        Champion* targetC = nullptr;
+        Tower* targetT = nullptr;
+
+        for (auto& em : minions_) {
+            if (!em.alive || em.team == m.team) continue;
+            float d = dist(m.pos, em.pos);
+            if (d < bestDist) { bestDist = d; targetM = &em; }
+        }
+        if (!targetM) {
+            for (auto& et : towers_) {
+                if (!et.alive || et.team == m.team) continue;
+                float d = dist(m.pos, et.pos);
+                if (d < bestDist + et.radius) { bestDist = d; targetT = &et; }
+            }
+        }
+        if (!targetM && !targetT) {
+            for (auto& ec : champions_) {
+                if (!ec.alive || ec.team == m.team) continue;
+                float d = dist(m.pos, ec.pos);
+                if (d < bestDist) { bestDist = d; targetC = &ec; }
+            }
+        }
+
+        if (targetM) {
+            if (bestDist <= m.attackRange + targetM->radius) {
+                if (m.attackCooldown <= 0.0f) {
+                    m.attackCooldown = 1.1f;
+                    applyDamageToMinion(*targetM, m.attackDamage, -1);
+                }
+            } else {
+                m.pos += (targetM->pos - m.pos).normalized() * (m.speed * dt);
+            }
+        } else if (targetT) {
+            if (bestDist <= m.attackRange + targetT->radius) {
+                if (m.attackCooldown <= 0.0f) {
+                    m.attackCooldown = 1.1f;
+                    applyDamageToTower(*targetT, m.attackDamage, -1);
+                }
+            } else {
+                m.pos += (targetT->pos - m.pos).normalized() * (m.speed * dt);
+            }
+        } else if (targetC) {
+            if (bestDist <= m.attackRange + targetC->radius) {
+                if (m.attackCooldown <= 0.0f) {
+                    m.attackCooldown = 1.1f;
+                    applyDamageToChampion(*targetC, m.attackDamage, -1, m.team);
+                }
+            } else {
+                m.pos += (targetC->pos - m.pos).normalized() * (m.speed * dt);
+            }
+        } else {
+            const auto& wps = map_.laneWaypoints(m.team, m.lane);
+            if (m.waypointIdx < wps.size()) {
+                Vec2 wp = wps[m.waypointIdx];
+                if (dist(m.pos, wp) < 35.0f && m.waypointIdx + 1 < wps.size()) {
+                    m.waypointIdx++;
+                }
+                m.pos += (wps[m.waypointIdx] - m.pos).normalized() * (m.speed * dt);
+            }
+        }
+    }
+}
+
+void Game::updateTowers(float dt) {
+    for (auto& t : towers_) {
+        if (!t.alive || t.range <= 0.0f) continue;
+        t.attackCooldown = std::max(0.0f, t.attackCooldown - dt);
+        if (t.attackCooldown > 0.0f) continue;
+
+        // 1. Check if any enemy champion recently attacked an allied champion
+        Champion* aggroChamp = nullptr;
+        for (auto& ec : champions_) {
+            if (!ec.alive || ec.team == t.team) continue;
+            if (dist(t.pos, ec.pos) <= t.range && (matchTime_ - ec.lastHitEnemyChampTime) < 3.0f) {
+                aggroChamp = &ec;
+                break;
+            }
+        }
+
+        // 2. Otherwise prioritize nearest minion
+        Minion* targetMinion = nullptr;
+        if (!aggroChamp) {
+            float bestD = t.range;
+            for (auto& em : minions_) {
+                if (!em.alive || em.team == t.team) continue;
+                float d = dist(t.pos, em.pos);
+                if (d <= bestD) { bestD = d; targetMinion = &em; }
+            }
+        }
+
+        // 3. Otherwise nearest enemy champion in range
+        if (!aggroChamp && !targetMinion) {
+            float bestD = t.range;
+            for (auto& ec : champions_) {
+                if (!ec.alive || ec.team == t.team) continue;
+                float d = dist(t.pos, ec.pos);
+                if (d <= bestD) { bestD = d; aggroChamp = &ec; }
+            }
+        }
+
+        if (targetMinion || aggroChamp) {
+            t.attackCooldown = 1.15f;
+            Vec2 targetPos = targetMinion ? targetMinion->pos : aggroChamp->pos;
+            t.currentTargetId = targetMinion ? targetMinion->id : aggroChamp->id;
+            Projectile p;
+            p.id = nextEntityId_++;
+            p.ownerId = -1;
+            p.team = t.team;
+            p.pos = t.pos;
+            p.vel = (targetPos - t.pos).normalized() * 680.0f;
+            p.radius = 11.0f;
+            p.damage = t.attackDamage;
+            p.life = 0.75f;
+            p.color = (t.team == Team::Blue) ? 0x38BDF8FF : 0xEF4444FF;
+            projectiles_.push_back(p);
+        } else {
+            t.currentTargetId = -1;
+        }
+    }
+}
+
+void Game::updateJungle(float dt) {
+    for (auto& j : jungle_) {
+        if (!j.alive) {
+            j.respawnTimer -= dt;
+            if (j.respawnTimer <= 0.0f) {
+                j.alive = true;
+                j.hp = j.maxHp;
+                j.pos = j.homePos;
+            }
+            continue;
+        }
+        j.attackCooldown = std::max(0.0f, j.attackCooldown - dt);
+        if (j.hp < j.maxHp && j.attackCooldown <= 0.0f) {
+            for (auto& c : champions_) {
+                if (c.alive && dist(j.pos, c.pos) < 110.0f) {
+                    j.attackCooldown = 1.2f;
+                    applyDamageToChampion(c, j.attackDamage, -1, Team::Neutral);
+                    break;
+                }
+            }
+        }
+    }
+}
+
+void Game::updateProjectiles(float dt) {
+    for (auto& p : projectiles_) {
+        if (p.life <= 0.0f) continue;
+        p.pos += p.vel * dt;
+        p.life -= dt;
+
+        auto alreadyHit = [&](int id) {
+            return std::find(p.hitIds.begin(), p.hitIds.end(), id) != p.hitIds.end();
+        };
+
+        for (auto& c : champions_) {
+            if (!c.alive || c.team == p.team || alreadyHit(c.id)) continue;
+            if (dist(p.pos, c.pos) <= p.radius + c.radius) {
+                p.hitIds.push_back(c.id);
+                applyDamageToChampion(c, p.damage, p.ownerId, p.team);
+                if (p.stunDuration > 0.0f) {
+                    c.stunTimer = std::max(c.stunTimer, p.stunDuration);
+                    addPopup(c.pos, "STUN!", 0xFACC15FF);
+                }
+                if (p.slowDuration > 0.0f) {
+                    c.slowTimer = std::max(c.slowTimer, p.slowDuration);
+                    addPopup(c.pos, "SLOW!", 0x38BDF8FF);
+                }
+                if (!p.piercing) { p.life = 0.0f; break; }
+            }
+        }
+        if (p.life <= 0.0f) continue;
+
+        for (auto& m : minions_) {
+            if (!m.alive || m.team == p.team || alreadyHit(m.id)) continue;
+            if (dist(p.pos, m.pos) <= p.radius + m.radius) {
+                p.hitIds.push_back(m.id);
+                applyDamageToMinion(m, p.damage, p.ownerId);
+                if (!p.piercing) { p.life = 0.0f; break; }
+            }
+        }
+        if (p.life <= 0.0f) continue;
+
+        for (auto& t : towers_) {
+            if (!t.alive || t.team == p.team || alreadyHit(t.id)) continue;
+            if (dist(p.pos, t.pos) <= p.radius + t.radius) {
+                p.hitIds.push_back(t.id);
+                applyDamageToTower(t, p.damage, p.ownerId);
+                if (!p.piercing) { p.life = 0.0f; break; }
+            }
+        }
+    }
+}
+
+void Game::updateZones(float dt) {
+    for (auto& z : zones_) {
+        z.timer -= dt;
+        z.tickTimer -= dt;
+        if (z.tickTimer <= 0.0f) {
+            z.tickTimer = 0.25f;
+            float dmg = z.dps * 0.25f;
+            for (auto& c : champions_) {
+                if (c.alive && c.team != z.team && dist(z.pos, c.pos) <= z.radius) {
+                    applyDamageToChampion(c, dmg, z.ownerId, z.team);
+                }
+            }
+            for (auto& m : minions_) {
+                if (m.alive && m.team != z.team && dist(z.pos, m.pos) <= z.radius) {
+                    applyDamageToMinion(m, dmg, z.ownerId);
+                }
+            }
+        }
+    }
+}
+
+void Game::updatePopups(float dt) {
+    for (auto& f : popups_) {
+        f.timer -= dt;
+        f.pos.y -= 28.0f * dt;
+    }
+}
+
+void Game::applyDamageToChampion(Champion& target, float dmg, int attackerChampId, Team attackerTeam) {
+    if (attackerChampId > 0) {
+        if (auto* atk = findChampById(attackerChampId)) {
+            atk->lastHitEnemyChampTime = matchTime_;
+        }
+    }
+    if (target.shield > 0.0f) {
+        float absorbed = std::min(target.shield, dmg);
+        target.shield -= absorbed;
+        dmg -= absorbed;
+    }
+    target.hp -= dmg;
+    if (target.hp <= 0.0f && target.alive) {
+        target.alive = false;
+        target.deaths++;
+        target.respawnTimer = 6.0f + target.level * 1.2f;
+        if (attackerTeam == Team::Blue) blueKills_++;
+        else if (attackerTeam == Team::Red) redKills_++;
+
+        if (auto* atk = findChampById(attackerChampId)) {
+            atk->kills++;
+            atk->gold += 180;
+            addPopup(target.pos, "+180g KILL!", 0xFBBF24FF);
+        }
+        awardXpNear(target.pos, attackerTeam, 85.0f);
+    }
+}
+
+void Game::applyDamageToMinion(Minion& m, float dmg, int attackerChampId) {
+    m.hp -= dmg;
+    if (m.hp <= 0.0f && m.alive) {
+        m.alive = false;
+        Team killerTeam = (m.team == Team::Blue) ? Team::Red : Team::Blue;
+        if (auto* atk = findChampById(attackerChampId)) {
+            int g = m.isCaster ? 32 : 24;
+            atk->gold += g;
+            atk->cs++;
+            if (atk->isPlayer) {
+                addPopup(m.pos, "+" + std::to_string(g) + "g", 0xFACC15FF);
+            }
+        }
+        awardXpNear(m.pos, killerTeam, 22.0f);
+    }
+}
+
+void Game::applyDamageToTower(Tower& t, float dmg, int attackerChampId) {
+    t.hp -= dmg;
+    if (t.hp <= 0.0f && t.alive) {
+        t.alive = false;
+        Team killerTeam = (t.team == Team::Blue) ? Team::Red : Team::Blue;
+        for (auto& c : champions_) {
+            if (c.team == killerTeam) c.gold += 200;
+        }
+        if (auto* atk = findChampById(attackerChampId)) {
+            atk->gold += 100;
+        }
+        addPopup(t.pos, "TOWER DESTROYED! +200g", 0xFBBF24FF);
+    }
+}
+
+void Game::applyDamageToJungle(JungleCamp& j, float dmg, int attackerChampId) {
+    j.hp -= dmg;
+    if (j.hp <= 0.0f && j.alive) {
+        j.alive = false;
+        j.respawnTimer = 40.0f;
+        if (auto* atk = findChampById(attackerChampId)) {
+            atk->gold += 110;
+            atk->hp = std::min(atk->maxHp, atk->hp + 140.0f);
+            atk->mana = std::min(atk->maxMana, atk->mana + 100.0f);
+            addPopup(j.pos, "+110g BUFF!", 0x4ADE80FF);
+        }
+    }
+}
+
+void Game::awardXpNear(Vec2 pos, Team team, float amount) {
+    for (auto& c : champions_) {
+        if (!c.alive || c.team != team) continue;
+        if (dist(c.pos, pos) <= 520.0f) {
+            c.xp += amount;
+            while (c.xp >= c.xpToNext && c.level < 18) {
+                c.xp -= c.xpToNext;
+                c.level++;
+                c.xpToNext += 45.0f;
+                c.maxHp += 65.0f;
+                c.hp += 65.0f;
+                c.attackDamage += 6.0f;
+                c.abilityPower += 5.0f;
+                if (c.isPlayer) addPopup(c.pos, "LEVEL UP!", 0x38BDF8FF);
+            }
+        }
+    }
+}
+
+void Game::addPopup(Vec2 pos, const std::string& text, uint32_t color) {
+    if (popups_.size() < 40) {
+        popups_.push_back({pos, text, 0.95f, color});
+    }
+}
+
+Champion* Game::findChampById(int id) {
+    if (id <= 0) return nullptr;
+    for (auto& c : champions_) {
+        if (c.id == id) return &c;
+    }
+    return nullptr;
+}
+
+Vec2 Game::findNearestEnemyTarget(Vec2 pos, Team myTeam, float range) const {
+    float bestD = range;
+    Vec2 best{0.0f, 0.0f};
+    bool found = false;
+
+    for (const auto& c : champions_) {
+        if (!c.alive || c.team == myTeam) continue;
+        float d = dist(pos, c.pos);
+        if (d < bestD) { bestD = d; best = c.pos; found = true; }
+    }
+    if (!found) {
+        for (const auto& m : minions_) {
+            if (!m.alive || m.team == myTeam) continue;
+            float d = dist(pos, m.pos);
+            if (d < bestD) { bestD = d; best = m.pos; found = true; }
+        }
+    }
+    if (!found) {
+        for (const auto& t : towers_) {
+            if (!t.alive || t.team == myTeam) continue;
+            float d = dist(pos, t.pos);
+            if (d < bestD) { bestD = d; best = t.pos; found = true; }
+        }
+    }
+    if (!found) {
+        for (const auto& j : jungle_) {
+            if (!j.alive) continue;
+            float d = dist(pos, j.pos);
+            if (d < bestD) { bestD = d; best = j.pos; found = true; }
+        }
+    }
+    return found ? best : Vec2{0.0f, 0.0f};
+}
+
+} // namespace ln
