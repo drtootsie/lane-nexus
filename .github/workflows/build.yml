@@ -39,3 +39,41 @@ jobs:
         with:
           name: lane-nexus-windows
           path: build/Release/
+
+  build-xbox-uwp:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup vcpkg (x64-uwp)
+        uses: lukka/run-vcpkg@v11
+        with:
+          vcpkgJson: 'vcpkg.json'
+          vcpkgDirectory: '${{ github.workspace }}/vcpkg'
+          vcpkgGitCommitId: '2024.11.16'
+      - name: Configure CMake (WindowsStore / UWP)
+        shell: pwsh
+        run: |
+          cmake -B build-uwp -S . `
+            -G "Visual Studio 17 2022" `
+            -A x64 `
+            -DCMAKE_SYSTEM_NAME=WindowsStore `
+            -DCMAKE_SYSTEM_VERSION=10.0 `
+            -DCMAKE_TOOLCHAIN_FILE="${{ github.workspace }}/vcpkg/scripts/buildsystems/vcpkg.cmake" `
+            -DVCPKG_TARGET_TRIPLET=x64-uwp
+      - name: Build UWP Binary
+        shell: pwsh
+        run: cmake --build build-uwp --config Release
+      - name: Package Xbox Dev Mode .appx
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path staging | Out-Null
+          Copy-Item build-uwp\Release\lane_nexus.exe staging\
+          if (Test-Path build-uwp\Release\SDL2.dll) { Copy-Item build-uwp\Release\SDL2.dll staging\ }
+          Copy-Item uwp\Package.appxmanifest staging\
+          Copy-Item -Recurse uwp\Assets staging\Assets
+          $makeappx = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\makeappx.exe" | Select-Object -Last 1 -ExpandProperty FullName
+          & $makeappx pack /d staging /p lane_nexus.appx /o
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lane-nexus-xbox-uwp
+          path: lane_nexus.appx

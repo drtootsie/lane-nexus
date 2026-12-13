@@ -7,12 +7,24 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(SDL2 REQUIRED)
 
-add_executable(lane_nexus
+set(SOURCES
     src/main.cpp
     src/Map.cpp
     src/Game.cpp
     src/Renderer.cpp
 )
+
+if(CMAKE_SYSTEM_NAME STREQUAL "WindowsStore")
+    add_executable(lane_nexus WIN32 ${SOURCES})
+    configure_file(
+        ${CMAKE_CURRENT_SOURCE_DIR}/uwp/Package.appxmanifest
+        ${CMAKE_CURRENT_BINARY_DIR}/Package.appxmanifest
+        COPYONLY
+    )
+    file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/uwp/Assets DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
+else()
+    add_executable(lane_nexus ${SOURCES})
+endif()
 
 target_include_directories(lane_nexus PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
@@ -20,10 +32,10 @@ target_include_directories(lane_nexus PRIVATE
 )
 
 if(TARGET SDL2::SDL2)
-    target_link_libraries(lane_nexus PRIVATE SDL2::SDL2)
-    if(TARGET SDL2::SDL2main)
-        target_link_libraries(lane_nexus PRIVATE SDL2::SDL2main)
-    endif()
+    target_link_libraries(lane_nexus PRIVATE
+        $<TARGET_NAME_IF_EXISTS:SDL2::SDL2main>
+        SDL2::SDL2
+    )
 else()
     target_link_libraries(lane_nexus PRIVATE ${SDL2_LIBRARIES})
 endif()
