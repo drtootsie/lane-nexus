@@ -329,13 +329,33 @@ void Renderer::renderWorld(const Game& game, int winW, int winH) {
         drawBar(p.x - 32, p.y - static_cast<int>(t.radius) - 14, 64, 7, t.hp / t.maxHp, col);
     }
 
+    // River Power Runes (Dota-style)
+    for (const auto& r : game.runes()) {
+        if (!r.active) continue;
+        SDL_Point p = toScreen(r.pos);
+        uint32_t col = (r.type == RuneType::DoubleDamage) ? 0x38BDF8FF
+                     : (r.type == RuneType::Haste) ? 0xEF4444FF : 0x4ADE80FF;
+        setColor((col & 0xFFFFFF00) | 0x55);
+        fillCircle(p.x, p.y, 22);
+        setColor(col);
+        fillCircle(p.x, p.y, 12);
+        drawText(p.x - 18, p.y - 26,
+                 r.type == RuneType::DoubleDamage ? "DD" : (r.type == RuneType::Haste ? "HASTE" : "REGEN"),
+                 2, col);
+    }
+
     // Minions
     for (const auto& m : game.minions()) {
         if (!m.alive) continue;
         SDL_Point p = toScreen(m.pos);
         uint32_t col = (m.team == Team::Blue) ? 0x60A5FAFF : 0xF87171FF;
         setColor(col);
-        if (m.isCaster) {
+        if (m.isSuper) {
+            SDL_Rect r{p.x - 19, p.y - 19, 38, 38};
+            SDL_RenderFillRect(sdl_, &r);
+            setColor(0xFACC15FF);
+            SDL_RenderDrawRect(sdl_, &r);
+        } else if (m.isCaster) {
             fillCircle(p.x, p.y, static_cast<int>(m.radius));
         } else {
             SDL_Rect r{p.x - 13, p.y - 13, 26, 26};
@@ -503,6 +523,21 @@ void Renderer::renderMinimap(const Game& game, int winW, int winH) {
         setColor(t.team == Team::Blue ? 0x3B82F6FF : 0xEF4444FF);
         SDL_Rect r{x - 3, y - 3, 6, 6};
         SDL_RenderFillRect(sdl_, &r);
+    }
+
+    // River Power Runes (Dota-style)
+    for (const auto& r : game.runes()) {
+        if (!r.active) continue;
+        SDL_Point p = toScreen(r.pos);
+        uint32_t col = (r.type == RuneType::DoubleDamage) ? 0x38BDF8FF
+                     : (r.type == RuneType::Haste) ? 0xEF4444FF : 0x4ADE80FF;
+        setColor((col & 0xFFFFFF00) | 0x55);
+        fillCircle(p.x, p.y, 22);
+        setColor(col);
+        fillCircle(p.x, p.y, 12);
+        drawText(p.x - 18, p.y - 26,
+                 r.type == RuneType::DoubleDamage ? "DD" : (r.type == RuneType::Haste ? "HASTE" : "REGEN"),
+                 2, col);
     }
 
     // Minions

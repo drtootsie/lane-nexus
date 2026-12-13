@@ -1,0 +1,29 @@
+# Lane Nexus — LoL & Dota 2 Feature Roadmap
+
+A living backlog of League of Legends and Dota 2 mechanics to implement incrementally in small, playable bolts.
+
+## Implemented
+- [x] **3-Lane Map (Top / Mid / Bot)** with River, Jungle walls, and 6 Stealth Brushes
+- [x] **Outer / Inner Towers, Inhibitors, and Nexus** with LoL-style tower aggro
+- [x] **6 Champions** (`Vanguard`, `Arcanist`, `Ranger`, `Shadow`, `Titan`, `Frost`)
+- [x] **3v3 Solo vs AI** (allied AI covers the other 2 lanes)
+- [x] **Timed Jungle Buffs** (`Sentinel` Blue, `Bramble` Red, `Drake` Team, `Herald` Siege)
+- [x] **Brush Stealth** (hides from enemy AI until proximity/tower reveal)
+- [x] **Leveling (1–18)** + Last-Hit Gold + Quick-Buy AD/AP/HP Upgrades
+
+## Next Up (In Progress / Planned)
+
+### League of Legends Mechanics
+- [x] **Inhibitor Super Minions:** Destroying an enemy Inhibitor spawns oversized, high-HP/damage Super Minions in that lane.
+- [ ] **Summoner Spells (`Flash` + `Heal`/`Smite`):** Dedicated blink-flash & burst-heal/jungle-smite on `RB` / `Shift`.
+- [ ] **Fog of War:** Dim unexplored/unseen areas outside allied vision (champions, minions, towers, wards).
+- [ ] **Stealth Wards (`4` / `Select`):** Place temporary vision wards in brushes or river pits.
+- [ ] **Baron Nashor (Late-Game Boss):** Spawns at 10:00 in Herald pit; empowers nearby allied minions.
+- [ ] **AI Jungler Role:** Dedicated roaming jungler that clears camps and ganks overextended lanes.
+
+### Dota 2 Mechanics
+- [x] **River Power Runes:** Periodic runes (`Double Damage`, `Haste`, `Regen`) spawning in top/bot river every 45s.
+- [ ] **Creep Denying:** Attack your own low-HP (<50%) minions to deny enemy gold & halve XP.
+- [ ] **Town Portal Scroll (`TP`):** Channel to teleport directly to any allied Tower.
+- [ ] **Active Items / 6-Slot Shop:** Blink Dagger, BKB (spell-immunity shield), Lifesteal, Crit, and Boots.
+- [ ] **Buyback:** Spend gold while dead to respawn immediately (with cooldown).

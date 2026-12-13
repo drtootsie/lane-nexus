@@ -29,6 +29,7 @@ public:
     const std::vector<Projectile>& projectiles() const { return projectiles_; }
     const std::vector<ZoneEffect>& zones() const { return zones_; }
     const std::vector<FloatingText>& popups() const { return popups_; }
+    const std::vector<RiverRune>& runes() const { return runes_; }
 
     const Champion* player() const;
     float matchTime() const { return matchTime_; }
@@ -58,6 +59,7 @@ private:
     void updateJungle(float dt);
     void updateProjectiles(float dt);
     void updateZones(float dt);
+    void updateRunes(float dt);
     void updatePopups(float dt);
 
     void applyDamageToChampion(Champion& target, float dmg, int attackerChampId, Team attackerTeam);
@@ -75,6 +77,7 @@ private:
     GamePhase phase_ = GamePhase::ChampSelect;
     float matchTime_ = 0.0f;
     float waveTimer_ = 2.5f;
+    float runeTimer_ = 20.0f;
     float passiveGoldTimer_ = 0.0f;
     int nextEntityId_ = 1;
     int blueKills_ = 0;
@@ -87,6 +90,7 @@ private:
     std::vector<Projectile> projectiles_;
     std::vector<ZoneEffect> zones_;
     std::vector<FloatingText> popups_;
+    std::vector<RiverRune> runes_;
 };
 
 } // namespace ln

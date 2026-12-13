@@ -58,6 +58,7 @@ struct Minion {
     Team team = Team::Blue;
     Lane lane = Lane::Mid;
     bool isCaster = false;
+    bool isSuper = false;
     Vec2 pos{};
     float radius = 14.0f;
     float speed = 135.0f;
@@ -138,6 +139,8 @@ struct Champion {
     float redBuffTimer = 0.0f;    // Bonus AD + HP regen
     float drakeBuffTimer = 0.0f;  // Team AD/AP + move speed
     float heraldBuffTimer = 0.0f; // Bonus tower damage
+    float hasteTimer = 0.0f;      // Dota Haste rune (+95 move speed)
+    float ddTimer = 0.0f;         // Dota Double Damage rune (2x AA)
 
     // Item upgrade counts
     int swordTier = 0;
@@ -181,6 +184,14 @@ struct FloatingText {
     std::string text;
     float timer = 0.9f;
     uint32_t color = 0xFFFFFFFF;
+};
+
+enum class RuneType : uint8_t { DoubleDamage = 0, Haste = 1, Regen = 2 };
+
+struct RiverRune {
+    RuneType type = RuneType::DoubleDamage;
+    Vec2 pos{};
+    bool active = false;
 };
 
 struct InputState {

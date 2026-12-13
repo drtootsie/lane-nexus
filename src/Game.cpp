@@ -15,6 +15,7 @@ void Game::startMatch(ChampClass playerClass, Lane playerLane) {
     phase_ = GamePhase::Playing;
     matchTime_ = 0.0f;
     waveTimer_ = 2.0f;
+    runeTimer_ = 20.0f;
     passiveGoldTimer_ = 0.0f;
     nextEntityId_ = 1;
     blueKills_ = 0;
@@ -25,6 +26,7 @@ void Game::startMatch(ChampClass playerClass, Lane playerLane) {
     projectiles_.clear();
     zones_.clear();
     popups_.clear();
+    runes_.clear();
     map_.createInitialTowers(towers_);
     map_.createInitialJungle(jungle_);
 
@@ -146,6 +148,7 @@ void Game::update(float dt, const InputState& input) {
     updateJungle(dt);
     updateProjectiles(dt);
     updateZones(dt);
+    updateRunes(dt);
     updatePopups(dt);
 
     // Cleanup dead minions & expired projectiles/zones/popups
@@ -168,22 +171,38 @@ void Game::update(float dt, const InputState& input) {
 }
 
 void Game::spawnMinionWave() {
+    auto enemyInhibDown = [&](Team myTeam, Lane lane) -> bool {
+        for (const auto& t : towers_) {
+            if (t.team != myTeam && t.lane == lane && t.tier == 3 && !t.alive) return true;
+        }
+        return false;
+    };
+
     for (int t = 0; t < 2; ++t) {
         Team team = static_cast<Team>(t);
         Vec2 spawn = (team == Team::Blue) ? map_.blueBase() : map_.redBase();
         for (int l = 0; l < 3; ++l) {
             Lane lane = static_cast<Lane>(l);
-            for (int i = 0; i < 5; ++i) {
+            int count = enemyInhibDown(team, lane) ? 6 : 5;
+            for (int i = 0; i < count; ++i) {
                 Minion m;
                 m.id = nextEntityId_++;
                 m.team = team;
                 m.lane = lane;
-                m.isCaster = (i >= 3);
+                m.isSuper = (i == 5);
+                m.isCaster = (!m.isSuper && i >= 3);
                 m.pos = spawn + Vec2{static_cast<float>((i - 2) * 26), static_cast<float>((l - 1) * 22)};
-                m.maxHp = m.isCaster ? 185.0f : 310.0f;
+                if (m.isSuper) {
+                    m.radius = 20.0f;
+                    m.maxHp = 680.0f;
+                    m.attackDamage = 48.0f;
+                    m.attackRange = 65.0f;
+                } else {
+                    m.maxHp = m.isCaster ? 185.0f : 310.0f;
+                    m.attackDamage = m.isCaster ? 28.0f : 19.0f;
+                    m.attackRange = m.isCaster ? 185.0f : 55.0f;
+                }
                 m.hp = m.maxHp;
-                m.attackDamage = m.isCaster ? 28.0f : 19.0f;
-                m.attackRange = m.isCaster ? 185.0f : 55.0f;
                 m.speed = 135.0f;
                 minions_.push_back(m);
             }
@@ -218,6 +237,8 @@ void Game::updateChampion(Champion& c, float dt, const InputState* in) {
     c.redBuffTimer = std::max(0.0f, c.redBuffTimer - dt);
     c.drakeBuffTimer = std::max(0.0f, c.drakeBuffTimer - dt);
     c.heraldBuffTimer = std::max(0.0f, c.heraldBuffTimer - dt);
+    c.hasteTimer = std::max(0.0f, c.hasteTimer - dt);
+    c.ddTimer = std::max(0.0f, c.ddTimer - dt);
 
     float manaRegen = 6.5f + c.level * 0.6f + (c.blueBuffTimer > 0.0f ? 20.0f : 0.0f);
     c.mana = std::min(c.maxMana, c.mana + manaRegen * dt);
@@ -273,7 +294,8 @@ void Game::updateChampion(Champion& c, float dt, const InputState* in) {
     if (in->move.lenSq() > 0.05f) {
         c.recallTimer = 0.0f;
         Vec2 moveDir = in->move.normalized();
-        float spd = (c.moveSpeed + (c.drakeBuffTimer > 0.0f ? 30.0f : 0.0f)) *
+        float spd = (c.moveSpeed + (c.drakeBuffTimer > 0.0f ? 30.0f : 0.0f) +
+                     (c.hasteTimer > 0.0f ? 95.0f : 0.0f)) *
                     (c.slowTimer > 0.0f ? 0.62f : 1.0f);
         c.pos += moveDir * (spd * dt);
         c.pos = map_.resolveWallCollision(c.pos, c.radius);
@@ -396,8 +418,9 @@ void Game::computeAiInput(const Champion& c, InputState& out) {
 
 void Game::performAutoAttack(Champion& c) {
     c.aaCooldown = 1.0f / std::max(0.4f, c.attackSpeed);
-    float aaDmg = c.attackDamage * (c.drakeBuffTimer > 0.0f ? 1.15f : 1.0f) +
-                  (c.redBuffTimer > 0.0f ? 22.0f : 0.0f);
+    float aaDmg = (c.attackDamage * (c.drakeBuffTimer > 0.0f ? 1.15f : 1.0f) +
+                   (c.redBuffTimer > 0.0f ? 22.0f : 0.0f)) *
+                  (c.ddTimer > 0.0f ? 1.85f : 1.0f);
 
     if (c.archetype == ChampClass::Vanguard ||
         c.archetype == ChampClass::Shadow ||
@@ -989,6 +1012,38 @@ void Game::updateZones(float dt) {
                     applyDamageToMinion(m, dmg, z.ownerId);
                 }
             }
+        }
+    }
+}
+
+void Game::updateRunes(float dt) {
+    runeTimer_ -= dt;
+    if (runeTimer_ <= 0.0f) {
+        runeTimer_ = 45.0f;
+        runes_.clear();
+        Vec2 spots[2] = {{1120.0f, 1120.0f}, {2480.0f, 2480.0f}};
+        int spotIdx = static_cast<int>(matchTime_) % 2;
+        RuneType rType = static_cast<RuneType>(static_cast<int>(matchTime_ / 13.0f) % 3);
+        runes_.push_back({rType, spots[spotIdx], true});
+    }
+
+    for (auto& r : runes_) {
+        if (!r.active) continue;
+        for (auto& c : champions_) {
+            if (!c.alive || dist(c.pos, r.pos) > c.radius + 24.0f) continue;
+            r.active = false;
+            if (r.type == RuneType::DoubleDamage) {
+                c.ddTimer = 20.0f;
+                addPopup(c.pos, "DOUBLE DMG RUNE!", 0x38BDF8FF);
+            } else if (r.type == RuneType::Haste) {
+                c.hasteTimer = 20.0f;
+                addPopup(c.pos, "HASTE RUNE!", 0xEF4444FF);
+            } else {
+                c.hp = std::min(c.maxHp, c.hp + 280.0f);
+                c.mana = std::min(c.maxMana, c.mana + 180.0f);
+                addPopup(c.pos, "REGEN RUNE!", 0x4ADE80FF);
+            }
+            break;
         }
     }
 }
