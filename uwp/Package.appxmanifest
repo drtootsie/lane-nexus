@@ -25,7 +25,7 @@
 
   <Applications>
     <Application Id="App"
-      Executable="$targetnametoken$.exe"
+      Executable="lane_nexus.exe"
       EntryPoint="LaneNexus.App">
       <uap:VisualElements
           DisplayName="Lane Nexus"
