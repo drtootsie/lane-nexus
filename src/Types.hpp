@@ -122,6 +122,8 @@ struct Champion {
     float cdW = 0.0f, maxCdW = 8.0f;
     float cdE = 0.0f, maxCdE = 10.0f;
     float cdR = 0.0f, maxCdR = 24.0f;
+    float cdFlash = 0.0f, maxCdFlash = 30.0f;
+    float cdSummoner = 0.0f, maxCdSummoner = 25.0f;
 
     float shield = 0.0f;
     float shieldTimer = 0.0f;
@@ -203,6 +205,8 @@ struct InputState {
     bool w = false;
     bool e = false;
     bool r = false;
+    bool flash = false;
+    bool summoner = false;
     bool recall = false;
     bool buy1 = false;
     bool buy2 = false;

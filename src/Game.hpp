@@ -52,6 +52,8 @@ private:
     void castW(Champion& c);
     void castE(Champion& c);
     void castR(Champion& c);
+    void castFlash(Champion& c);
+    void castSummoner(Champion& c);
     void tryBuyUpgrade(Champion& c, int slot);
 
     void updateMinions(float dt);

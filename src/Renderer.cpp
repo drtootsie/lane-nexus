@@ -442,7 +442,7 @@ void Renderer::renderHud(const Game& game, int winW, int winH) {
     drawText(winW / 2 - 240, 22, buf, 2, 0xF8FAFCFF);
 
     // Bottom Ability + Stats HUD
-    int hudW = 620, hudH = 96;
+    int hudW = 660, hudH = 96;
     int hx = winW / 2 - hudW / 2;
     int hy = winH - hudH - 12;
     SDL_Rect hudBox{hx, hy, hudW, hudH};
@@ -482,6 +482,24 @@ void Renderer::renderHud(const Game& game, int winW, int winH) {
         drawText(ax + 16, ay + 14, keys[i], 3, ready ? 0xFFFFFFFF : 0x64748BFF);
         if (!ready) {
             drawText(ax + 10, ay + 52, std::to_string(static_cast<int>(std::ceil(cds[i]))) + "S", 2, 0xFACC15FF);
+        }
+    }
+
+    // Summoner Spells: Flash (RB / Shift) and Heal/Smite (LT / C)
+    const char* sumLabels[2] = {"FL", "HL"};
+    float sumCds[2] = {p->cdFlash, p->cdSummoner};
+    for (int i = 0; i < 2; ++i) {
+        int sx = hx + 526 + i * 56;
+        int sy = hy + 14;
+        SDL_Rect slot{sx, sy, 48, 48};
+        bool ready = (sumCds[i] <= 0.0f);
+        setColor(ready ? 0x0F766EFF : 0x1E293BFF);
+        SDL_RenderFillRect(sdl_, &slot);
+        setColor(ready ? 0x2DD4BFFF : 0x475569FF);
+        SDL_RenderDrawRect(sdl_, &slot);
+        drawText(sx + 8, sy + 14, sumLabels[i], 2, ready ? 0xFFFFFFFF : 0x64748BFF);
+        if (!ready) {
+            drawText(sx + 10, sy + 52, std::to_string(static_cast<int>(std::ceil(sumCds[i]))) + "S", 2, 0xFACC15FF);
         }
     }
 

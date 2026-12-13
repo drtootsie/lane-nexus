@@ -231,6 +231,8 @@ void Game::updateChampion(Champion& c, float dt, const InputState* in) {
     c.cdW = std::max(0.0f, c.cdW - dt * cdrMult);
     c.cdE = std::max(0.0f, c.cdE - dt * cdrMult);
     c.cdR = std::max(0.0f, c.cdR - dt * cdrMult);
+    c.cdFlash = std::max(0.0f, c.cdFlash - dt);
+    c.cdSummoner = std::max(0.0f, c.cdSummoner - dt);
     c.stunTimer = std::max(0.0f, c.stunTimer - dt);
     c.slowTimer = std::max(0.0f, c.slowTimer - dt);
     c.blueBuffTimer = std::max(0.0f, c.blueBuffTimer - dt);
@@ -324,6 +326,8 @@ void Game::updateChampion(Champion& c, float dt, const InputState* in) {
     if (in->w && c.cdW <= 0.0f) castW(c);
     if (in->e && c.cdE <= 0.0f) castE(c);
     if (in->r && c.cdR <= 0.0f) castR(c);
+    if (in->flash && c.cdFlash <= 0.0f) castFlash(c);
+    if (in->summoner && c.cdSummoner <= 0.0f) castSummoner(c);
 }
 
 void Game::computeAiInput(const Champion& c, InputState& out) {
@@ -334,10 +338,14 @@ void Game::computeAiInput(const Champion& c, InputState& out) {
         else out.buy1 = true;
     }
 
-    // Low HP? Retreat toward base
+    // Low HP? Retreat toward base (use Heal/Flash if available)
     Vec2 base = (c.team == Team::Blue) ? map_.blueBase() : map_.redBase();
     if (c.hp < c.maxHp * 0.25f) {
         out.move = (base - c.pos).normalized();
+        out.aim = out.move;
+        out.hasAim = true;
+        if (c.cdSummoner <= 0.0f) out.summoner = true;
+        else if (c.cdFlash <= 0.0f && c.hp < c.maxHp * 0.16f) out.flash = true;
         return;
     }
 
@@ -758,6 +766,79 @@ void Game::castR(Champion& c) {
         projectiles_.push_back(p);
         addPopup(c.pos, "ULTIMATE!", 0xF472B6FF);
     }
+}
+
+void Game::castFlash(Champion& c) {
+    c.cdFlash = c.maxCdFlash;
+    c.recallTimer = 0.0f;
+    Vec2 dir = c.aimDir.lenSq() > 0.001f ? c.aimDir.normalized() : Vec2{1.0f, 0.0f};
+    // Step blink in 4 increments so walls cannot be skipped over cleanly into dead space
+    constexpr float FLASH_DIST = 240.0f;
+    for (int step = 0; step < 4; ++step) {
+        c.pos += dir * (FLASH_DIST * 0.25f);
+        c.pos = map_.resolveWallCollision(c.pos, c.radius);
+    }
+    ZoneEffect z;
+    z.ownerId = c.id;
+    z.team = c.team;
+    z.pos = c.pos;
+    z.radius = 65.0f;
+    z.timer = 0.35f;
+    z.dps = 0.0f;
+    z.color = 0xFACC15FF;
+    zones_.push_back(z);
+    addPopup(c.pos, "FLASH!", 0xFACC15FF);
+}
+
+void Game::castSummoner(Champion& c) {
+    c.cdSummoner = c.maxCdSummoner;
+
+    // Context-sensitive: Smite nearest alive jungle camp in range, otherwise Heal self + nearby allies
+    JungleCamp* bestCamp = nullptr;
+    float bestDist = 260.0f;
+    for (auto& j : jungle_) {
+        if (!j.alive) continue;
+        float d = dist(c.pos, j.pos);
+        if (d < bestDist) {
+            bestDist = d;
+            bestCamp = &j;
+        }
+    }
+
+    if (bestCamp) {
+        float smiteDmg = 320.0f + 25.0f * static_cast<float>(c.level);
+        applyDamageToJungle(*bestCamp, smiteDmg, c.id);
+        c.hp = std::min(c.maxHp, c.hp + c.maxHp * 0.12f);
+        ZoneEffect z;
+        z.ownerId = c.id;
+        z.team = c.team;
+        z.pos = bestCamp->pos;
+        z.radius = 70.0f;
+        z.timer = 0.35f;
+        z.dps = 0.0f;
+        z.color = 0xFB923CFF;
+        zones_.push_back(z);
+        addPopup(bestCamp->pos, "SMITE!", 0xFB923CFF);
+        return;
+    }
+
+    float healAmt = 140.0f + 18.0f * static_cast<float>(c.level);
+    for (auto& ally : champions_) {
+        if (ally.alive && ally.team == c.team && dist(c.pos, ally.pos) <= 260.0f) {
+            ally.hp = std::min(ally.maxHp, ally.hp + healAmt);
+            ally.hasteTimer = std::max(ally.hasteTimer, 1.5f);
+        }
+    }
+    ZoneEffect z;
+    z.ownerId = c.id;
+    z.team = c.team;
+    z.pos = c.pos;
+    z.radius = 120.0f;
+    z.timer = 0.4f;
+    z.dps = 0.0f;
+    z.color = 0x4ADE80FF;
+    zones_.push_back(z);
+    addPopup(c.pos, "HEAL!", 0x4ADE80FF);
 }
 
 void Game::tryBuyUpgrade(Champion& c, int slot) {
