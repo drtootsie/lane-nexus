@@ -30,6 +30,8 @@ public:
     const std::vector<ZoneEffect>& zones() const { return zones_; }
     const std::vector<FloatingText>& popups() const { return popups_; }
     const std::vector<RiverRune>& runes() const { return runes_; }
+    const std::vector<Ward>& wards() const { return wards_; }
+    bool isVisibleToTeam(Vec2 pos, Team team) const;
 
     const Champion* player() const;
     float matchTime() const { return matchTime_; }
@@ -54,6 +56,7 @@ private:
     void castR(Champion& c);
     void castFlash(Champion& c);
     void castSummoner(Champion& c);
+    void castWard(Champion& c);
     void tryBuyUpgrade(Champion& c, int slot);
 
     void updateMinions(float dt);
@@ -93,6 +96,7 @@ private:
     std::vector<ZoneEffect> zones_;
     std::vector<FloatingText> popups_;
     std::vector<RiverRune> runes_;
+    std::vector<Ward> wards_;
 };
 
 } // namespace ln

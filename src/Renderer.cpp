@@ -347,6 +347,7 @@ void Renderer::renderWorld(const Game& game, int winW, int winH) {
     // Minions
     for (const auto& m : game.minions()) {
         if (!m.alive) continue;
+        if (m.team != Team::Blue && !game.isVisibleToTeam(m.pos, Team::Blue)) continue;
         SDL_Point p = toScreen(m.pos);
         uint32_t col = (m.team == Team::Blue) ? 0x60A5FAFF : 0xF87171FF;
         setColor(col);
@@ -367,7 +368,7 @@ void Renderer::renderWorld(const Game& game, int winW, int winH) {
     // Champions
     for (const auto& c : game.champions()) {
         if (!c.alive) continue;
-        if (c.stealthed && !c.isPlayer && c.team != Team::Blue) continue;
+        if (c.team != Team::Blue && (c.stealthed || !game.isVisibleToTeam(c.pos, Team::Blue))) continue;
         SDL_Point p = toScreen(c.pos);
         uint32_t col = (c.team == Team::Blue) ? 0x2563EBFF : 0xDC2626FF;
         if (c.isPlayer) col = 0x38BDF8FF;
@@ -416,6 +417,34 @@ void Renderer::renderWorld(const Game& game, int winW, int winH) {
         fillCircle(p.x, p.y, static_cast<int>(pr.radius));
     }
 
+    // Stealth Wards (Allied)
+    for (const auto& w : game.wards()) {
+        if (w.team != Team::Blue || w.timer <= 0.0f) continue;
+        SDL_Point p = toScreen(w.pos);
+        setColor(0x22C55E22);
+        drawCircle(p.x, p.y, static_cast<int>(w.visionRadius));
+        setColor(0x4ADE80FF);
+        fillCircle(p.x, p.y, 7);
+        setColor(0xFFFFFFFF);
+        drawCircle(p.x, p.y, 7);
+    }
+
+    // Fog of War overlay (coarse 56x56 screen-space grid)
+    constexpr int FOG_CELL = 56;
+    setColor(0x02061788);
+    for (int sy = 0; sy < winH; sy += FOG_CELL) {
+        for (int sx = 0; sx < winW; sx += FOG_CELL) {
+            Vec2 worldCenter{
+                cam_.x + (sx + FOG_CELL * 0.5f - winW * 0.5f),
+                cam_.y + (sy + FOG_CELL * 0.5f - winH * 0.5f)
+            };
+            if (!game.isVisibleToTeam(worldCenter, Team::Blue)) {
+                SDL_Rect fogRect{sx, sy, FOG_CELL, FOG_CELL};
+                SDL_RenderFillRect(sdl_, &fogRect);
+            }
+        }
+    }
+
     // Floating popups
     for (const auto& f : game.popups()) {
         SDL_Point p = toScreen(f.pos);
@@ -442,7 +471,7 @@ void Renderer::renderHud(const Game& game, int winW, int winH) {
     drawText(winW / 2 - 240, 22, buf, 2, 0xF8FAFCFF);
 
     // Bottom Ability + Stats HUD
-    int hudW = 660, hudH = 96;
+    int hudW = 716, hudH = 96;
     int hx = winW / 2 - hudW / 2;
     int hy = winH - hudH - 12;
     SDL_Rect hudBox{hx, hy, hudW, hudH};
@@ -485,17 +514,17 @@ void Renderer::renderHud(const Game& game, int winW, int winH) {
         }
     }
 
-    // Summoner Spells: Flash (RB / Shift) and Heal/Smite (LT / C)
-    const char* sumLabels[2] = {"FL", "HL"};
-    float sumCds[2] = {p->cdFlash, p->cdSummoner};
-    for (int i = 0; i < 2; ++i) {
+    // Summoner Spells & Ward: Flash (RB / Shift), Heal/Smite (LT / C), Ward (Back / 4)
+    const char* sumLabels[3] = {"FL", "HL", "WD"};
+    float sumCds[3] = {p->cdFlash, p->cdSummoner, p->cdWard};
+    for (int i = 0; i < 3; ++i) {
         int sx = hx + 526 + i * 56;
         int sy = hy + 14;
         SDL_Rect slot{sx, sy, 48, 48};
         bool ready = (sumCds[i] <= 0.0f);
-        setColor(ready ? 0x0F766EFF : 0x1E293BFF);
+        setColor(ready ? (i == 2 ? 0x166534FF : 0x0F766EFF) : 0x1E293BFF);
         SDL_RenderFillRect(sdl_, &slot);
-        setColor(ready ? 0x2DD4BFFF : 0x475569FF);
+        setColor(ready ? (i == 2 ? 0x4ADE80FF : 0x2DD4BFFF) : 0x475569FF);
         SDL_RenderDrawRect(sdl_, &slot);
         drawText(sx + 8, sy + 14, sumLabels[i], 2, ready ? 0xFFFFFFFF : 0x64748BFF);
         if (!ready) {
@@ -546,6 +575,7 @@ void Renderer::renderMinimap(const Game& game, int winW, int winH) {
     // Minions
     for (const auto& m : game.minions()) {
         if (!m.alive) continue;
+        if (m.team != Team::Blue && !game.isVisibleToTeam(m.pos, Team::Blue)) continue;
         int x = mx + static_cast<int>(m.pos.x * s);
         int y = my + static_cast<int>(m.pos.y * s);
         setColor(m.team == Team::Blue ? 0x93C5FDFF : 0xFCA5A5FF);
@@ -561,10 +591,19 @@ void Renderer::renderMinimap(const Game& game, int winW, int winH) {
         fillCircle(x, y, 3);
     }
 
+    // Allied Wards on minimap
+    for (const auto& w : game.wards()) {
+        if (w.team != Team::Blue || w.timer <= 0.0f) continue;
+        int x = mx + static_cast<int>(w.pos.x * s);
+        int y = my + static_cast<int>(w.pos.y * s);
+        setColor(0x4ADE80FF);
+        fillCircle(x, y, 3);
+    }
+
     // Champions
     for (const auto& c : game.champions()) {
         if (!c.alive) continue;
-        if (c.stealthed && !c.isPlayer && c.team != Team::Blue) continue;
+        if (c.team != Team::Blue && (c.stealthed || !game.isVisibleToTeam(c.pos, Team::Blue))) continue;
         int x = mx + static_cast<int>(c.pos.x * s);
         int y = my + static_cast<int>(c.pos.y * s);
         setColor(c.isPlayer ? 0xFACC15FF : (c.team == Team::Blue ? 0x38BDF8FF : 0xF87171FF));

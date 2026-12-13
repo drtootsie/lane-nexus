@@ -163,6 +163,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
         input.r = kb[SDL_SCANCODE_F];
         input.flash = kb[SDL_SCANCODE_LSHIFT] || kb[SDL_SCANCODE_RSHIFT];
         input.summoner = kb[SDL_SCANCODE_C];
+        input.ward = kb[SDL_SCANCODE_4];
         input.recall = kb[SDL_SCANCODE_T];
 
         bool b1 = kb[SDL_SCANCODE_1];
@@ -191,6 +192,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
             if (SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_LEFTSHOULDER)) input.r = true;
             if (SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)) input.flash = true;
             if (SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 8000) input.summoner = true;
+            if (SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_BACK)) input.ward = true;
             if (SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_DPAD_DOWN)) input.recall = true;
 
             b1 = b1 || SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_DPAD_LEFT);

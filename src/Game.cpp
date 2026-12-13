@@ -27,6 +27,7 @@ void Game::startMatch(ChampClass playerClass, Lane playerLane) {
     zones_.clear();
     popups_.clear();
     runes_.clear();
+    wards_.clear();
     map_.createInitialTowers(towers_);
     map_.createInitialJungle(jungle_);
 
@@ -151,6 +152,10 @@ void Game::update(float dt, const InputState& input) {
     updateRunes(dt);
     updatePopups(dt);
 
+    for (auto& w : wards_) {
+        w.timer -= dt;
+    }
+
     // Cleanup dead minions & expired projectiles/zones/popups
     minions_.erase(std::remove_if(minions_.begin(), minions_.end(),
         [](const Minion& m) { return !m.alive; }), minions_.end());
@@ -160,6 +165,8 @@ void Game::update(float dt, const InputState& input) {
         [](const ZoneEffect& z) { return z.timer <= 0.0f; }), zones_.end());
     popups_.erase(std::remove_if(popups_.begin(), popups_.end(),
         [](const FloatingText& f) { return f.timer <= 0.0f; }), popups_.end());
+    wards_.erase(std::remove_if(wards_.begin(), wards_.end(),
+        [](const Ward& w) { return w.timer <= 0.0f; }), wards_.end());
 
     // Check Nexus win/loss
     for (const auto& t : towers_) {
@@ -233,6 +240,7 @@ void Game::updateChampion(Champion& c, float dt, const InputState* in) {
     c.cdR = std::max(0.0f, c.cdR - dt * cdrMult);
     c.cdFlash = std::max(0.0f, c.cdFlash - dt);
     c.cdSummoner = std::max(0.0f, c.cdSummoner - dt);
+    c.cdWard = std::max(0.0f, c.cdWard - dt);
     c.stunTimer = std::max(0.0f, c.stunTimer - dt);
     c.slowTimer = std::max(0.0f, c.slowTimer - dt);
     c.blueBuffTimer = std::max(0.0f, c.blueBuffTimer - dt);
@@ -328,6 +336,7 @@ void Game::updateChampion(Champion& c, float dt, const InputState* in) {
     if (in->r && c.cdR <= 0.0f) castR(c);
     if (in->flash && c.cdFlash <= 0.0f) castFlash(c);
     if (in->summoner && c.cdSummoner <= 0.0f) castSummoner(c);
+    if (in->ward && c.cdWard <= 0.0f) castWard(c);
 }
 
 void Game::computeAiInput(const Champion& c, InputState& out) {
@@ -841,6 +850,34 @@ void Game::castSummoner(Champion& c) {
     addPopup(c.pos, "HEAL!", 0x4ADE80FF);
 }
 
+void Game::castWard(Champion& c) {
+    c.cdWard = c.maxCdWard;
+    Vec2 dir = c.aimDir.lenSq() > 0.001f ? c.aimDir.normalized() : Vec2{1.0f, 0.0f};
+    Vec2 wardPos = map_.resolveWallCollision(c.pos + dir * 48.0f, 12.0f);
+
+    // Cap at 3 active wards per team; expire oldest if exceeded
+    int count = 0;
+    size_t oldestIdx = wards_.size();
+    for (size_t i = 0; i < wards_.size(); ++i) {
+        if (wards_[i].team == c.team) {
+            if (count == 0) oldestIdx = i;
+            count++;
+        }
+    }
+    if (count >= 3 && oldestIdx < wards_.size()) {
+        wards_.erase(wards_.begin() + static_cast<std::ptrdiff_t>(oldestIdx));
+    }
+
+    Ward w;
+    w.id = nextEntityId_++;
+    w.team = c.team;
+    w.pos = wardPos;
+    w.timer = 60.0f;
+    w.visionRadius = 380.0f;
+    wards_.push_back(w);
+    addPopup(wardPos, "WARD!", 0x4ADE80FF);
+}
+
 void Game::tryBuyUpgrade(Champion& c, int slot) {
     constexpr int COST = 200;
     if (c.gold < COST) return;
@@ -1256,8 +1293,32 @@ void Game::updateStealth() {
                 }
             }
         }
+        if (!revealed) {
+            for (const auto& w : wards_) {
+                if (w.team != c.team && w.timer > 0.0f && dist(c.pos, w.pos) < w.visionRadius) {
+                    revealed = true;
+                    break;
+                }
+            }
+        }
         c.stealthed = !revealed;
     }
+}
+
+bool Game::isVisibleToTeam(Vec2 pos, Team team) const {
+    for (const auto& c : champions_) {
+        if (c.alive && c.team == team && dist(pos, c.pos) <= 440.0f) return true;
+    }
+    for (const auto& m : minions_) {
+        if (m.alive && m.team == team && dist(pos, m.pos) <= 270.0f) return true;
+    }
+    for (const auto& t : towers_) {
+        if (t.alive && t.team == team && dist(pos, t.pos) <= std::max(t.range + 60.0f, 420.0f)) return true;
+    }
+    for (const auto& w : wards_) {
+        if (w.team == team && w.timer > 0.0f && dist(pos, w.pos) <= w.visionRadius) return true;
+    }
+    return false;
 }
 
 void Game::awardXpNear(Vec2 pos, Team team, float amount) {

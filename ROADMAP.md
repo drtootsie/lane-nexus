@@ -16,8 +16,8 @@ A living backlog of League of Legends and Dota 2 mechanics to implement incremen
 ### League of Legends Mechanics
 - [x] **Inhibitor Super Minions:** Destroying an enemy Inhibitor spawns oversized, high-HP/damage Super Minions in that lane.
 - [x] **Summoner Spells (`Flash` + `Heal`/`Smite`):** Dedicated blink-flash (`RB` / `Shift`) & context-sensitive Heal/Smite (`LT` / `C`).
-- [ ] **Fog of War:** Dim unexplored/unseen areas outside allied vision (champions, minions, towers, wards).
-- [ ] **Stealth Wards (`4` / `Select`):** Place temporary vision wards in brushes or river pits.
+- [x] **Fog of War:** Dim unexplored/unseen areas outside allied vision (champions, minions, towers, wards).
+- [x] **Stealth Wards (`4` / `Select`):** Place temporary vision wards in brushes or river pits.
 - [ ] **Baron Nashor (Late-Game Boss):** Spawns at 10:00 in Herald pit; empowers nearby allied minions.
 - [ ] **AI Jungler Role:** Dedicated roaming jungler that clears camps and ganks overextended lanes.
 

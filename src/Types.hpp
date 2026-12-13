@@ -124,6 +124,7 @@ struct Champion {
     float cdR = 0.0f, maxCdR = 24.0f;
     float cdFlash = 0.0f, maxCdFlash = 30.0f;
     float cdSummoner = 0.0f, maxCdSummoner = 25.0f;
+    float cdWard = 0.0f, maxCdWard = 35.0f;
 
     float shield = 0.0f;
     float shieldTimer = 0.0f;
@@ -196,6 +197,14 @@ struct RiverRune {
     bool active = false;
 };
 
+struct Ward {
+    int id = 0;
+    Team team = Team::Blue;
+    Vec2 pos{};
+    float timer = 60.0f;
+    float visionRadius = 380.0f;
+};
+
 struct InputState {
     Vec2 move{0.0f, 0.0f};
     Vec2 aim{0.0f, 0.0f};
@@ -207,6 +216,7 @@ struct InputState {
     bool r = false;
     bool flash = false;
     bool summoner = false;
+    bool ward = false;
     bool recall = false;
     bool buy1 = false;
     bool buy2 = false;
