@@ -18,8 +18,8 @@ A living backlog of League of Legends and Dota 2 mechanics to implement incremen
 - [x] **Summoner Spells (`Flash` + `Heal`/`Smite`):** Dedicated blink-flash (`RB` / `Shift`) & context-sensitive Heal/Smite (`LT` / `C`).
 - [x] **Fog of War:** Dim unexplored/unseen areas outside allied vision (champions, minions, towers, wards).
 - [x] **Stealth Wards (`4` / `Select`):** Place temporary vision wards in brushes or river pits.
-- [ ] **Baron Nashor (Late-Game Boss):** Spawns at 10:00 in Herald pit; empowers nearby allied minions.
-- [ ] **AI Jungler Role:** Dedicated roaming jungler that clears camps and ganks overextended lanes.
+- [x] **Baron Nashor (Late-Game Boss):** Spawns at 10:00 in Herald pit; empowers nearby allied minions.
+- [x] **AI Jungler Role:** Dedicated roaming jungler that clears camps and ganks overextended lanes.
 
 ### Dota 2 Mechanics
 - [x] **River Power Runes:** Periodic runes (`Double Damage`, `Haste`, `Regen`) spawning in top/bot river every 45s.
@@ -27,4 +27,4 @@ A living backlog of League of Legends and Dota 2 mechanics to implement incremen
 - [ ] **Town Portal Scroll (`TP`):** Channel to teleport directly to any allied Tower.
 - [ ] **Active Items / 6-Slot Shop:** Blink Dagger, BKB (spell-immunity shield), Lifesteal, Crit, and Boots.
 - [ ] **Buyback:** Spend gold while dead to respawn immediately (with cooldown).
-- [ ] **Achievements & Meta-Progression:** Persistent unlockable achievements (`First Blood`, `Tower Breaker`, `Jungle King`, `Rune Hunter`, `Nexus Slayer`) saved via `SDL_GetPrefPath` with in-game toast popups.
+- [x] **Achievements & Meta-Progression:** Persistent unlockable achievements (`First Blood`, `Tower Breaker`, `Jungle King`, `Rune Hunter`, `Nexus Slayer`) saved via `SDL_GetPrefPath` with in-game toast popups.

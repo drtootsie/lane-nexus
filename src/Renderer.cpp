@@ -220,6 +220,10 @@ void Renderer::renderChampSelect(const Game& game, int winW, int winH) {
 
     drawText(cx - 240, 540, "PRESS ENTER OR CONTROLLER A TO START", 2, 0xFACC15FF);
     drawText(cx - 290, 585, "MOVE: WASD/L-STICK   AIM: MOUSE/R-STICK   Q E R F / X Y B LB", 2, 0x64748BFF);
+    drawText(cx - 125, 622,
+             "ACHIEVEMENTS: " + std::to_string(game.unlockedAchievementCount()) + " / " +
+                 std::to_string(game.achievements().size()),
+             2, 0xA855F7FF);
 }
 
 void Renderer::renderWorld(const Game& game, int winW, int winH) {
@@ -304,10 +308,15 @@ void Renderer::renderWorld(const Game& game, int winW, int winH) {
     for (const auto& j : game.jungle()) {
         if (!j.alive) continue;
         SDL_Point p = toScreen(j.pos);
-        setColor(0xD97706FF);
+        bool isBaron = (j.name == "Baron");
+        if (isBaron) {
+            setColor(0xA855F766);
+            drawCircle(p.x, p.y, static_cast<int>(j.radius + 10));
+        }
+        setColor(isBaron ? 0x9333EAFF : 0xD97706FF);
         fillCircle(p.x, p.y, static_cast<int>(j.radius));
-        drawBar(p.x - 24, p.y - 36, 48, 6, j.hp / j.maxHp, 0xFBBF24FF);
-        drawText(p.x - 28, p.y + 30, j.name, 2, 0xFCD34DFF);
+        drawBar(p.x - 24, p.y - 36, 48, 6, j.hp / j.maxHp, isBaron ? 0xC084FCFF : 0xFBBF24FF);
+        drawText(p.x - 28, p.y + 30, j.name, 2, isBaron ? 0xE9D5FFFF : 0xFCD34DFF);
     }
 
     // Towers, Inhibitors, Nexus
@@ -362,6 +371,10 @@ void Renderer::renderWorld(const Game& game, int winW, int winH) {
             SDL_Rect r{p.x - 13, p.y - 13, 26, 26};
             SDL_RenderFillRect(sdl_, &r);
         }
+        if (m.baronEmpowered) {
+            setColor(0xC084FCFF);
+            drawCircle(p.x, p.y, static_cast<int>(m.radius + 5));
+        }
         drawBar(p.x - 16, p.y - 22, 32, 4, m.hp / m.maxHp, col);
     }
 
@@ -381,6 +394,10 @@ void Renderer::renderWorld(const Game& game, int winW, int winH) {
         if (c.redBuffTimer > 0.0f) {
             setColor(0xEF444499);
             drawCircle(p.x, p.y, static_cast<int>(c.radius + 12));
+        }
+        if (c.baronBuffTimer > 0.0f) {
+            setColor(0xA855F7CC);
+            drawCircle(p.x, p.y, static_cast<int>(c.radius + 15));
         }
 
         if (c.spinTimer > 0.0f) {
@@ -493,8 +510,23 @@ void Renderer::renderHud(const Game& game, int winW, int winH) {
     if (p->blueBuffTimer > 0.0f) { drawText(bx, hy + 76, "BLUE", 2, 0x38BDF8FF); bx += 56; }
     if (p->redBuffTimer > 0.0f)  { drawText(bx, hy + 76, "RED", 2, 0xF87171FF); bx += 46; }
     if (p->drakeBuffTimer > 0.0f){ drawText(bx, hy + 76, "DRAKE", 2, 0xFBBF24FF); bx += 68; }
-    if (p->heraldBuffTimer > 0.0f){ drawText(bx, hy + 76, "HERALD", 2, 0xC084FCFF); }
+    if (p->heraldBuffTimer > 0.0f){ drawText(bx, hy + 76, "HERALD", 2, 0xC084FCFF); bx += 78; }
+    if (p->baronBuffTimer > 0.0f) { drawText(bx, hy + 76, "BARON", 2, 0xE879F9FF); }
     if (p->stealthed) { drawText(hx + 210, hy + 76, "STEALTH", 2, 0x4ADE80FF); }
+
+    // Achievement Toast Popup
+    if (!game.toasts().empty()) {
+        const auto& toast = game.toasts().front();
+        int tx = winW / 2 - 190;
+        int ty = 56;
+        SDL_Rect tbox{tx, ty, 380, 52};
+        setColor(0x0F172AF0);
+        SDL_RenderFillRect(sdl_, &tbox);
+        setColor(0xFACC15FF);
+        SDL_RenderDrawRect(sdl_, &tbox);
+        drawText(tx + 14, ty + 8, "ACHIEVEMENT: " + toast.title, 2, 0xFACC15FF);
+        drawText(tx + 14, ty + 30, toast.desc, 2, 0xCBD5E1FF);
+    }
 
     // Q E R F (or Controller X Y B LB) ability slots
     const char* keys[4] = {"Q", "E", "R", "F"};

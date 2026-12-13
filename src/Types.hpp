@@ -59,6 +59,7 @@ struct Minion {
     Lane lane = Lane::Mid;
     bool isCaster = false;
     bool isSuper = false;
+    bool baronEmpowered = false;
     Vec2 pos{};
     float radius = 14.0f;
     float speed = 135.0f;
@@ -88,6 +89,7 @@ struct JungleCamp {
 struct Champion {
     int id = 0;
     bool isPlayer = false;
+    bool isJungler = false;
     Team team = Team::Blue;
     Lane assignedLane = Lane::Mid;
     ChampClass archetype = ChampClass::Vanguard;
@@ -142,6 +144,7 @@ struct Champion {
     float redBuffTimer = 0.0f;    // Bonus AD + HP regen
     float drakeBuffTimer = 0.0f;  // Team AD/AP + move speed
     float heraldBuffTimer = 0.0f; // Bonus tower damage
+    float baronBuffTimer = 0.0f;  // Empowers nearby allied minions
     float hasteTimer = 0.0f;      // Dota Haste rune (+95 move speed)
     float ddTimer = 0.0f;         // Dota Double Damage rune (2x AA)
 
@@ -203,6 +206,19 @@ struct Ward {
     Vec2 pos{};
     float timer = 60.0f;
     float visionRadius = 380.0f;
+};
+
+struct Achievement {
+    std::string id;
+    std::string title;
+    std::string desc;
+    bool unlocked = false;
+};
+
+struct AchievementToast {
+    std::string title;
+    std::string desc;
+    float timer = 4.0f;
 };
 
 struct InputState {

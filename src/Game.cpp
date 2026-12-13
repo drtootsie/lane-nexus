@@ -1,12 +1,14 @@
 #include "Game.hpp"
 #include <algorithm>
 #include <cstdio>
+#include <fstream>
 
 namespace ln {
 
 Game::Game() {
     map_.createInitialTowers(towers_);
     map_.createInitialJungle(jungle_);
+    initAchievements();
 }
 
 void Game::startMatch(ChampClass playerClass, Lane playerLane) {
@@ -20,6 +22,10 @@ void Game::startMatch(ChampClass playerClass, Lane playerLane) {
     nextEntityId_ = 1;
     blueKills_ = 0;
     redKills_ = 0;
+    baronSpawned_ = false;
+    firstBloodClaimed_ = false;
+    playerJungleClears_ = 0;
+    playerRunesCollected_ = 0;
 
     champions_.clear();
     minions_.clear();
@@ -42,16 +48,20 @@ void Game::startMatch(ChampClass playerClass, Lane playerLane) {
         aiIdx++;
     }
 
-    // Spawn Red Team (3 AI champions, one per lane)
+    // Spawn Red Team (3 lane AI champions + 1 AI Jungler) + Blue AI Jungler
+    spawnChampion(false, Team::Blue, Lane::Mid,
+                  static_cast<ChampClass>((static_cast<int>(playerClass) + 4) % 6), true);
     spawnChampion(false, Team::Red, Lane::Top, ChampClass::Titan);
-    spawnChampion(false, Team::Red, Lane::Mid, ChampClass::Shadow);
+    spawnChampion(false, Team::Red, Lane::Mid, ChampClass::Arcanist);
     spawnChampion(false, Team::Red, Lane::Bot, ChampClass::Frost);
+    spawnChampion(false, Team::Red, Lane::Mid, ChampClass::Shadow, true);
 }
 
-void Game::spawnChampion(bool isPlayer, Team team, Lane lane, ChampClass cls) {
+void Game::spawnChampion(bool isPlayer, Team team, Lane lane, ChampClass cls, bool isJungler) {
     Champion c;
     c.id = nextEntityId_++;
     c.isPlayer = isPlayer;
+    c.isJungler = isJungler;
     c.team = team;
     c.assignedLane = lane;
     c.archetype = cls;
@@ -155,6 +165,9 @@ void Game::update(float dt, const InputState& input) {
     for (auto& w : wards_) {
         w.timer -= dt;
     }
+    for (auto& toast : toasts_) {
+        toast.timer -= dt;
+    }
 
     // Cleanup dead minions & expired projectiles/zones/popups
     minions_.erase(std::remove_if(minions_.begin(), minions_.end(),
@@ -167,11 +180,16 @@ void Game::update(float dt, const InputState& input) {
         [](const FloatingText& f) { return f.timer <= 0.0f; }), popups_.end());
     wards_.erase(std::remove_if(wards_.begin(), wards_.end(),
         [](const Ward& w) { return w.timer <= 0.0f; }), wards_.end());
+    toasts_.erase(std::remove_if(toasts_.begin(), toasts_.end(),
+        [](const AchievementToast& t) { return t.timer <= 0.0f; }), toasts_.end());
 
     // Check Nexus win/loss
     for (const auto& t : towers_) {
         if (t.tier == 4 && !t.alive) {
             phase_ = (t.team == Team::Red) ? GamePhase::Victory : GamePhase::Defeat;
+            if (phase_ == GamePhase::Victory) {
+                unlockAchievement("nexus_slayer");
+            }
             break;
         }
     }
@@ -247,6 +265,7 @@ void Game::updateChampion(Champion& c, float dt, const InputState* in) {
     c.redBuffTimer = std::max(0.0f, c.redBuffTimer - dt);
     c.drakeBuffTimer = std::max(0.0f, c.drakeBuffTimer - dt);
     c.heraldBuffTimer = std::max(0.0f, c.heraldBuffTimer - dt);
+    c.baronBuffTimer = std::max(0.0f, c.baronBuffTimer - dt);
     c.hasteTimer = std::max(0.0f, c.hasteTimer - dt);
     c.ddTimer = std::max(0.0f, c.ddTimer - dt);
 
@@ -356,6 +375,58 @@ void Game::computeAiInput(const Champion& c, InputState& out) {
         if (c.cdSummoner <= 0.0f) out.summoner = true;
         else if (c.cdFlash <= 0.0f && c.hp < c.maxHp * 0.16f) out.flash = true;
         return;
+    }
+
+    // Dedicated AI Jungler: gank overextended enemies or clear jungle camps with Smite
+    if (c.isJungler) {
+        float bestGankDist = 900.0f;
+        Vec2 gankPos{};
+        bool hasGank = false;
+        for (const auto& e : champions_) {
+            if (!e.alive || e.team == c.team || e.stealthed) continue;
+            float dSelf = dist(c.pos, e.pos);
+            float dOwnBase = dist(e.pos, base);
+            if (dSelf < bestGankDist && (dSelf < 480.0f || dOwnBase < 1900.0f)) {
+                bestGankDist = dSelf;
+                gankPos = e.pos;
+                hasGank = true;
+            }
+        }
+        if (hasGank) {
+            out.aim = (gankPos - c.pos).normalized();
+            out.hasAim = true;
+            out.move = (bestGankDist > c.attackRange * 0.85f) ? out.aim : Vec2{0.0f, 0.0f};
+            if (bestGankDist <= c.attackRange + 25.0f) out.attack = true;
+            if (bestGankDist < 340.0f && c.cdQ <= 0.0f) out.q = true;
+            if (bestGankDist < 220.0f && c.cdE <= 0.0f) out.e = true;
+            if (bestGankDist < 260.0f && c.cdW <= 0.0f) out.w = true;
+            if (bestGankDist < 320.0f && c.cdR <= 0.0f) out.r = true;
+            return;
+        }
+
+        const JungleCamp* bestCamp = nullptr;
+        float bestCampDist = 1e9f;
+        for (const auto& j : jungle_) {
+            if (!j.alive) continue;
+            if (j.name == "Baron" && c.level < 6) continue;
+            float d = dist(c.pos, j.pos);
+            if (d < bestCampDist) {
+                bestCampDist = d;
+                bestCamp = &j;
+            }
+        }
+        if (bestCamp) {
+            out.aim = (bestCamp->pos - c.pos).normalized();
+            out.hasAim = true;
+            if (bestCampDist > c.attackRange * 0.88f) out.move = out.aim;
+            if (bestCampDist <= c.attackRange + bestCamp->radius + 15.0f) out.attack = true;
+            if (bestCampDist < 240.0f && c.cdQ <= 0.0f) out.q = true;
+            if (bestCampDist < 190.0f && c.cdE <= 0.0f) out.e = true;
+            if (bestCampDist < 240.0f && bestCamp->hp <= 420.0f && c.cdSummoner <= 0.0f) {
+                out.summoner = true;
+            }
+            return;
+        }
     }
 
     // Find nearest enemy champion or minion or tower
@@ -906,6 +977,16 @@ void Game::updateMinions(float dt) {
         if (!m.alive) continue;
         m.attackCooldown = std::max(0.0f, m.attackCooldown - dt);
 
+        m.baronEmpowered = false;
+        for (const auto& c : champions_) {
+            if (c.alive && c.team == m.team && c.baronBuffTimer > 0.0f && dist(c.pos, m.pos) <= 420.0f) {
+                m.baronEmpowered = true;
+                break;
+            }
+        }
+        float effectiveDmg = m.baronEmpowered ? m.attackDamage * 1.45f : m.attackDamage;
+        float effectiveSpeed = m.baronEmpowered ? m.speed * 1.25f : m.speed;
+
         // Find nearest enemy target in aggro range
         float bestDist = 220.0f;
         Minion* targetM = nullptr;
@@ -936,28 +1017,28 @@ void Game::updateMinions(float dt) {
             if (bestDist <= m.attackRange + targetM->radius) {
                 if (m.attackCooldown <= 0.0f) {
                     m.attackCooldown = 1.1f;
-                    applyDamageToMinion(*targetM, m.attackDamage, -1);
+                    applyDamageToMinion(*targetM, effectiveDmg, -1);
                 }
             } else {
-                m.pos += (targetM->pos - m.pos).normalized() * (m.speed * dt);
+                m.pos += (targetM->pos - m.pos).normalized() * (effectiveSpeed * dt);
             }
         } else if (targetT) {
             if (bestDist <= m.attackRange + targetT->radius) {
                 if (m.attackCooldown <= 0.0f) {
                     m.attackCooldown = 1.1f;
-                    applyDamageToTower(*targetT, m.attackDamage, -1);
+                    applyDamageToTower(*targetT, effectiveDmg, -1);
                 }
             } else {
-                m.pos += (targetT->pos - m.pos).normalized() * (m.speed * dt);
+                m.pos += (targetT->pos - m.pos).normalized() * (effectiveSpeed * dt);
             }
         } else if (targetC) {
             if (bestDist <= m.attackRange + targetC->radius) {
                 if (m.attackCooldown <= 0.0f) {
                     m.attackCooldown = 1.1f;
-                    applyDamageToChampion(*targetC, m.attackDamage, -1, m.team);
+                    applyDamageToChampion(*targetC, effectiveDmg, -1, m.team);
                 }
             } else {
-                m.pos += (targetC->pos - m.pos).normalized() * (m.speed * dt);
+                m.pos += (targetC->pos - m.pos).normalized() * (effectiveSpeed * dt);
             }
         } else {
             const auto& wps = map_.laneWaypoints(m.team, m.lane);
@@ -966,7 +1047,7 @@ void Game::updateMinions(float dt) {
                 if (dist(m.pos, wp) < 35.0f && m.waypointIdx + 1 < wps.size()) {
                     m.waypointIdx++;
                 }
-                m.pos += (wps[m.waypointIdx] - m.pos).normalized() * (m.speed * dt);
+                m.pos += (wps[m.waypointIdx] - m.pos).normalized() * (effectiveSpeed * dt);
             }
         }
     }
@@ -1031,6 +1112,24 @@ void Game::updateTowers(float dt) {
 }
 
 void Game::updateJungle(float dt) {
+    if (matchTime_ >= 600.0f && !baronSpawned_) {
+        baronSpawned_ = true;
+        for (auto& j : jungle_) {
+            if (j.name == "Herald") {
+                j.name = "Baron";
+                j.radius = 38.0f;
+                j.maxHp = 2200.0f;
+                j.hp = 2200.0f;
+                j.attackDamage = 85.0f;
+                j.alive = true;
+                j.respawnTimer = 0.0f;
+                j.pos = j.homePos;
+                addPopup(j.pos, "BARON NASHOR SPAWNED!", 0xA855F7FF);
+                break;
+            }
+        }
+    }
+
     for (auto& j : jungle_) {
         if (!j.alive) {
             j.respawnTimer -= dt;
@@ -1161,6 +1260,12 @@ void Game::updateRunes(float dt) {
                 c.mana = std::min(c.maxMana, c.mana + 180.0f);
                 addPopup(c.pos, "REGEN RUNE!", 0x4ADE80FF);
             }
+            if (c.isPlayer) {
+                playerRunesCollected_++;
+                if (playerRunesCollected_ >= 2) {
+                    unlockAchievement("rune_hunter");
+                }
+            }
             break;
         }
     }
@@ -1196,12 +1301,21 @@ void Game::applyDamageToChampion(Champion& target, float dmg, int attackerChampI
             atk->kills++;
             atk->gold += 180;
             addPopup(target.pos, "+180g KILL!", 0xFBBF24FF);
+            if (!firstBloodClaimed_) {
+                firstBloodClaimed_ = true;
+                if (atk->isPlayer) {
+                    unlockAchievement("first_blood");
+                }
+            }
+        } else if (!firstBloodClaimed_) {
+            firstBloodClaimed_ = true;
         }
         awardXpNear(target.pos, attackerTeam, 85.0f);
     }
 }
 
 void Game::applyDamageToMinion(Minion& m, float dmg, int attackerChampId) {
+    if (m.baronEmpowered) dmg *= 0.7f;
     m.hp -= dmg;
     if (m.hp <= 0.0f && m.alive) {
         m.alive = false;
@@ -1232,6 +1346,13 @@ void Game::applyDamageToTower(Tower& t, float dmg, int attackerChampId) {
         if (auto* atk = findChampById(attackerChampId)) {
             atk->gold += 100;
         }
+        if (t.team == Team::Red) {
+            const Champion* p = player();
+            const Champion* atk = findChampById(attackerChampId);
+            if ((atk && atk->isPlayer) || (p && p->alive && dist(p->pos, t.pos) < 550.0f)) {
+                unlockAchievement("tower_breaker");
+            }
+        }
         addPopup(t.pos, "TOWER DESTROYED! +200g", 0xFBBF24FF);
     }
 }
@@ -1240,7 +1361,7 @@ void Game::applyDamageToJungle(JungleCamp& j, float dmg, int attackerChampId) {
     j.hp -= dmg;
     if (j.hp <= 0.0f && j.alive) {
         j.alive = false;
-        j.respawnTimer = 40.0f;
+        j.respawnTimer = (j.name == "Baron") ? 90.0f : 40.0f;
         if (auto* atk = findChampById(attackerChampId)) {
             atk->gold += 110;
             atk->hp = std::min(atk->maxHp, atk->hp + 140.0f);
@@ -1257,9 +1378,23 @@ void Game::applyDamageToJungle(JungleCamp& j, float dmg, int attackerChampId) {
                     if (ally.team == atk->team) ally.drakeBuffTimer = 45.0f;
                 }
                 addPopup(j.pos, "DRAKE TEAM BUFF!", 0xFBBF24FF);
+            } else if (j.name == "Baron") {
+                for (auto& ally : champions_) {
+                    if (ally.team == atk->team) {
+                        ally.gold += 250;
+                        if (ally.alive) ally.baronBuffTimer = 60.0f;
+                    }
+                }
+                addPopup(j.pos, "BARON NASHOR SLAIN!", 0xA855F7FF);
             } else { // Herald
                 atk->heraldBuffTimer = 40.0f;
                 addPopup(j.pos, "HERALD SIEGE!", 0xC084FCFF);
+            }
+            if (atk->isPlayer) {
+                playerJungleClears_++;
+                if (playerJungleClears_ >= 3 || j.name == "Drake" || j.name == "Herald" || j.name == "Baron") {
+                    unlockAchievement("jungle_king");
+                }
             }
             awardXpNear(j.pos, atk->team, 55.0f);
         }
@@ -1386,6 +1521,61 @@ Vec2 Game::findNearestEnemyTarget(Vec2 pos, Team myTeam, float range) const {
         }
     }
     return found ? best : Vec2{0.0f, 0.0f};
+}
+
+void Game::initAchievements() {
+    achievements_ = {
+        {"first_blood", "FIRST BLOOD", "SCORE THE FIRST CHAMPION KILL", false},
+        {"tower_breaker", "TOWER BREAKER", "DESTROY AN ENEMY TOWER", false},
+        {"jungle_king", "JUNGLE KING", "CLEAR 3 CAMPS OR SLAY AN EPIC", false},
+        {"rune_hunter", "RUNE HUNTER", "COLLECT 2 RIVER RUNES IN A MATCH", false},
+        {"nexus_slayer", "NEXUS SLAYER", "DESTROY THE ENEMY NEXUS", false},
+    };
+}
+
+void Game::setSavePath(const std::string& path) {
+    savePath_ = path;
+    loadAchievements();
+}
+
+void Game::loadAchievements() {
+    if (savePath_.empty()) return;
+    std::ifstream in(savePath_);
+    if (!in.is_open()) return;
+    std::string line;
+    while (std::getline(in, line)) {
+        for (auto& a : achievements_) {
+            if (a.id == line) a.unlocked = true;
+        }
+    }
+}
+
+void Game::saveAchievements() const {
+    if (savePath_.empty()) return;
+    std::ofstream out(savePath_, std::ios::trunc);
+    if (!out.is_open()) return;
+    for (const auto& a : achievements_) {
+        if (a.unlocked) out << a.id << "\n";
+    }
+}
+
+void Game::unlockAchievement(const std::string& id) {
+    for (auto& a : achievements_) {
+        if (a.id == id && !a.unlocked) {
+            a.unlocked = true;
+            toasts_.push_back({a.title, a.desc, 4.0f});
+            saveAchievements();
+            break;
+        }
+    }
+}
+
+int Game::unlockedAchievementCount() const {
+    int count = 0;
+    for (const auto& a : achievements_) {
+        if (a.unlocked) count++;
+    }
+    return count;
 }
 
 } // namespace ln

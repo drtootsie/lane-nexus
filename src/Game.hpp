@@ -2,6 +2,7 @@
 
 #include "Map.hpp"
 #include "Types.hpp"
+#include <string>
 #include <vector>
 
 namespace ln {
@@ -31,6 +32,10 @@ public:
     const std::vector<FloatingText>& popups() const { return popups_; }
     const std::vector<RiverRune>& runes() const { return runes_; }
     const std::vector<Ward>& wards() const { return wards_; }
+    const std::vector<Achievement>& achievements() const { return achievements_; }
+    const std::vector<AchievementToast>& toasts() const { return toasts_; }
+    int unlockedAchievementCount() const;
+    void setSavePath(const std::string& path);
     bool isVisibleToTeam(Vec2 pos, Team team) const;
 
     const Champion* player() const;
@@ -45,7 +50,7 @@ public:
     Lane selectedLane = Lane::Mid;
 
 private:
-    void spawnChampion(bool isPlayer, Team team, Lane lane, ChampClass cls);
+    void spawnChampion(bool isPlayer, Team team, Lane lane, ChampClass cls, bool isJungler = false);
     void spawnMinionWave();
     void updateChampion(Champion& c, float dt, const InputState* playerInput);
     void computeAiInput(const Champion& c, InputState& outInput);
@@ -74,6 +79,10 @@ private:
     void updateStealth();
     void awardXpNear(Vec2 pos, Team team, float amount);
     void addPopup(Vec2 pos, const std::string& text, uint32_t color);
+    void initAchievements();
+    void loadAchievements();
+    void saveAchievements() const;
+    void unlockAchievement(const std::string& id);
 
     Champion* findChampById(int id);
     Vec2 findNearestEnemyTarget(Vec2 pos, Team myTeam, float range) const;
@@ -87,6 +96,11 @@ private:
     int nextEntityId_ = 1;
     int blueKills_ = 0;
     int redKills_ = 0;
+    bool baronSpawned_ = false;
+    bool firstBloodClaimed_ = false;
+    int playerJungleClears_ = 0;
+    int playerRunesCollected_ = 0;
+    std::string savePath_;
 
     std::vector<Champion> champions_;
     std::vector<Minion> minions_;
@@ -97,6 +111,8 @@ private:
     std::vector<FloatingText> popups_;
     std::vector<RiverRune> runes_;
     std::vector<Ward> wards_;
+    std::vector<Achievement> achievements_;
+    std::vector<AchievementToast> toasts_;
 };
 
 } // namespace ln
