@@ -64,6 +64,7 @@ private:
     void applyDamageToMinion(Minion& m, float dmg, int attackerChampId);
     void applyDamageToTower(Tower& t, float dmg, int attackerChampId);
     void applyDamageToJungle(JungleCamp& j, float dmg, int attackerChampId);
+    void updateStealth();
     void awardXpNear(Vec2 pos, Team team, float amount);
     void addPopup(Vec2 pos, const std::string& text, uint32_t color);
 

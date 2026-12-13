@@ -130,6 +130,14 @@ struct Champion {
     float recallTimer = 0.0f;
     float respawnTimer = 0.0f;
     bool alive = true;
+    bool inBrush = false;
+    bool stealthed = false;
+
+    // Timed jungle buffs
+    float blueBuffTimer = 0.0f;   // Mana regen + CDR
+    float redBuffTimer = 0.0f;    // Bonus AD + HP regen
+    float drakeBuffTimer = 0.0f;  // Team AD/AP + move speed
+    float heraldBuffTimer = 0.0f; // Bonus tower damage
 
     // Item upgrade counts
     int swordTier = 0;

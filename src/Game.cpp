@@ -129,6 +129,8 @@ void Game::update(float dt, const InputState& input) {
         for (auto& c : champions_) c.gold += 3;
     }
 
+    updateStealth();
+
     for (auto& c : champions_) {
         if (c.isPlayer) {
             updateChampion(c, dt, &input);
@@ -203,15 +205,22 @@ void Game::updateChampion(Champion& c, float dt, const InputState* in) {
         return;
     }
 
-    // Cooldowns & regen
+    // Cooldowns, buffs & regen
+    float cdrMult = (c.blueBuffTimer > 0.0f) ? 1.35f : 1.0f;
     c.aaCooldown = std::max(0.0f, c.aaCooldown - dt);
-    c.cdQ = std::max(0.0f, c.cdQ - dt);
-    c.cdW = std::max(0.0f, c.cdW - dt);
-    c.cdE = std::max(0.0f, c.cdE - dt);
-    c.cdR = std::max(0.0f, c.cdR - dt);
+    c.cdQ = std::max(0.0f, c.cdQ - dt * cdrMult);
+    c.cdW = std::max(0.0f, c.cdW - dt * cdrMult);
+    c.cdE = std::max(0.0f, c.cdE - dt * cdrMult);
+    c.cdR = std::max(0.0f, c.cdR - dt * cdrMult);
     c.stunTimer = std::max(0.0f, c.stunTimer - dt);
     c.slowTimer = std::max(0.0f, c.slowTimer - dt);
-    c.mana = std::min(c.maxMana, c.mana + (6.5f + c.level * 0.6f) * dt);
+    c.blueBuffTimer = std::max(0.0f, c.blueBuffTimer - dt);
+    c.redBuffTimer = std::max(0.0f, c.redBuffTimer - dt);
+    c.drakeBuffTimer = std::max(0.0f, c.drakeBuffTimer - dt);
+    c.heraldBuffTimer = std::max(0.0f, c.heraldBuffTimer - dt);
+
+    float manaRegen = 6.5f + c.level * 0.6f + (c.blueBuffTimer > 0.0f ? 20.0f : 0.0f);
+    c.mana = std::min(c.maxMana, c.mana + manaRegen * dt);
 
     if (c.shieldTimer > 0.0f) {
         c.shieldTimer -= dt;
@@ -224,7 +233,8 @@ void Game::updateChampion(Champion& c, float dt, const InputState* in) {
         c.hp = std::min(c.maxHp, c.hp + 95.0f * dt);
         c.mana = std::min(c.maxMana, c.mana + 95.0f * dt);
     } else {
-        c.hp = std::min(c.maxHp, c.hp + (2.5f + c.armorTier * 2.5f) * dt);
+        float hpRegen = 2.5f + c.armorTier * 2.5f + (c.redBuffTimer > 0.0f ? 12.0f : 0.0f);
+        c.hp = std::min(c.maxHp, c.hp + hpRegen * dt);
     }
 
     // Whirlwind spin (Vanguard E)
@@ -263,7 +273,8 @@ void Game::updateChampion(Champion& c, float dt, const InputState* in) {
     if (in->move.lenSq() > 0.05f) {
         c.recallTimer = 0.0f;
         Vec2 moveDir = in->move.normalized();
-        float spd = c.moveSpeed * (c.slowTimer > 0.0f ? 0.62f : 1.0f);
+        float spd = (c.moveSpeed + (c.drakeBuffTimer > 0.0f ? 30.0f : 0.0f)) *
+                    (c.slowTimer > 0.0f ? 0.62f : 1.0f);
         c.pos += moveDir * (spd * dt);
         c.pos = map_.resolveWallCollision(c.pos, c.radius);
         if (!in->hasAim) {
@@ -327,7 +338,7 @@ void Game::computeAiInput(const Champion& c, InputState& out) {
     Vec2 enemyPos{};
     bool hasEnemyChamp = false;
     for (const auto& e : champions_) {
-        if (!e.alive || e.team == c.team) continue;
+        if (!e.alive || e.team == c.team || e.stealthed) continue;
         float d = dist(c.pos, e.pos);
         if (d < bestEnemyDist) {
             bestEnemyDist = d;
@@ -385,6 +396,8 @@ void Game::computeAiInput(const Champion& c, InputState& out) {
 
 void Game::performAutoAttack(Champion& c) {
     c.aaCooldown = 1.0f / std::max(0.4f, c.attackSpeed);
+    float aaDmg = c.attackDamage * (c.drakeBuffTimer > 0.0f ? 1.15f : 1.0f) +
+                  (c.redBuffTimer > 0.0f ? 22.0f : 0.0f);
 
     if (c.archetype == ChampClass::Vanguard ||
         c.archetype == ChampClass::Shadow ||
@@ -438,7 +451,7 @@ void Game::performAutoAttack(Champion& c) {
         p.pos = c.pos + dir * 24.0f;
         p.vel = dir * 640.0f;
         p.radius = 7.0f;
-        p.damage = c.attackDamage;
+        p.damage = aaDmg;
         p.life = (c.attackRange + 50.0f) / 640.0f;
         p.color = (c.team == Team::Blue) ? 0x60A5FAFF : 0xF87171FF;
         projectiles_.push_back(p);
@@ -946,6 +959,16 @@ void Game::updateProjectiles(float dt) {
                 if (!p.piercing) { p.life = 0.0f; break; }
             }
         }
+        if (p.life <= 0.0f) continue;
+
+        for (auto& j : jungle_) {
+            if (!j.alive || alreadyHit(j.id)) continue;
+            if (dist(p.pos, j.pos) <= p.radius + j.radius) {
+                p.hitIds.push_back(j.id);
+                applyDamageToJungle(j, p.damage, p.ownerId);
+                if (!p.piercing) { p.life = 0.0f; break; }
+            }
+        }
     }
 }
 
@@ -1023,6 +1046,9 @@ void Game::applyDamageToMinion(Minion& m, float dmg, int attackerChampId) {
 }
 
 void Game::applyDamageToTower(Tower& t, float dmg, int attackerChampId) {
+    if (auto* atk = findChampById(attackerChampId)) {
+        if (atk->heraldBuffTimer > 0.0f) dmg *= 1.45f;
+    }
     t.hp -= dmg;
     if (t.hp <= 0.0f && t.alive) {
         t.alive = false;
@@ -1046,8 +1072,55 @@ void Game::applyDamageToJungle(JungleCamp& j, float dmg, int attackerChampId) {
             atk->gold += 110;
             atk->hp = std::min(atk->maxHp, atk->hp + 140.0f);
             atk->mana = std::min(atk->maxMana, atk->mana + 100.0f);
-            addPopup(j.pos, "+110g BUFF!", 0x4ADE80FF);
+
+            if (j.name == "Sentinel") {
+                atk->blueBuffTimer = 30.0f;
+                addPopup(j.pos, "+110g BLUE BUFF!", 0x38BDF8FF);
+            } else if (j.name == "Bramble") {
+                atk->redBuffTimer = 30.0f;
+                addPopup(j.pos, "+110g RED BUFF!", 0xF87171FF);
+            } else if (j.name == "Drake") {
+                for (auto& ally : champions_) {
+                    if (ally.team == atk->team) ally.drakeBuffTimer = 45.0f;
+                }
+                addPopup(j.pos, "DRAKE TEAM BUFF!", 0xFBBF24FF);
+            } else { // Herald
+                atk->heraldBuffTimer = 40.0f;
+                addPopup(j.pos, "HERALD SIEGE!", 0xC084FCFF);
+            }
+            awardXpNear(j.pos, atk->team, 55.0f);
         }
+    }
+}
+
+void Game::updateStealth() {
+    for (auto& c : champions_) {
+        if (!c.alive) {
+            c.inBrush = false;
+            c.stealthed = false;
+            continue;
+        }
+        c.inBrush = map_.isInBrush(c.pos);
+        if (!c.inBrush) {
+            c.stealthed = false;
+            continue;
+        }
+        bool revealed = false;
+        for (const auto& e : champions_) {
+            if (e.alive && e.team != c.team && dist(c.pos, e.pos) < 170.0f) {
+                revealed = true;
+                break;
+            }
+        }
+        if (!revealed) {
+            for (const auto& t : towers_) {
+                if (t.alive && t.team != c.team && dist(c.pos, t.pos) < t.range) {
+                    revealed = true;
+                    break;
+                }
+            }
+        }
+        c.stealthed = !revealed;
     }
 }
 

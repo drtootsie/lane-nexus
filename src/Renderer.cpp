@@ -167,6 +167,7 @@ void Renderer::render(const Game& game, int winW, int winH) {
 }
 
 void Renderer::renderChampSelect(const Game& game, int winW, int winH) {
+    (void)winH;
     int cx = winW / 2;
     drawText(cx - 190, 36, "LANE NEXUS", 5, 0x38BDF8FF);
     drawText(cx - 230, 96, "SOLO 3-LANE MOBA  -  60FPS NATIVE", 2, 0x94A3B8FF);
@@ -306,6 +307,7 @@ void Renderer::renderWorld(const Game& game, int winW, int winH) {
         setColor(0xD97706FF);
         fillCircle(p.x, p.y, static_cast<int>(j.radius));
         drawBar(p.x - 24, p.y - 36, 48, 6, j.hp / j.maxHp, 0xFBBF24FF);
+        drawText(p.x - 28, p.y + 30, j.name, 2, 0xFCD34DFF);
     }
 
     // Towers, Inhibitors, Nexus
@@ -345,9 +347,20 @@ void Renderer::renderWorld(const Game& game, int winW, int winH) {
     // Champions
     for (const auto& c : game.champions()) {
         if (!c.alive) continue;
+        if (c.stealthed && !c.isPlayer && c.team != Team::Blue) continue;
         SDL_Point p = toScreen(c.pos);
         uint32_t col = (c.team == Team::Blue) ? 0x2563EBFF : 0xDC2626FF;
         if (c.isPlayer) col = 0x38BDF8FF;
+        if (c.stealthed) col = (col & 0xFFFFFF00) | 0x77;
+
+        if (c.blueBuffTimer > 0.0f) {
+            setColor(0x38BDF899);
+            drawCircle(p.x, p.y, static_cast<int>(c.radius + 9));
+        }
+        if (c.redBuffTimer > 0.0f) {
+            setColor(0xEF444499);
+            drawCircle(p.x, p.y, static_cast<int>(c.radius + 12));
+        }
 
         if (c.spinTimer > 0.0f) {
             setColor(0xFB923C88);
@@ -418,12 +431,21 @@ void Renderer::renderHud(const Game& game, int winW, int winH) {
     setColor(0x334155FF);
     SDL_RenderDrawRect(sdl_, &hudBox);
 
-    // HP & Mana bars
-    drawBar(hx + 16, hy + 14, 260, 16, p->hp / p->maxHp, 0x22C55EFF);
-    drawBar(hx + 16, hy + 34, 260, 12, p->mana / p->maxMana, 0x38BDF8FF);
-    drawText(hx + 20, hy + 54, "LVL " + std::to_string(p->level) + "  AD:" +
+    // HP, Mana & XP bars
+    drawBar(hx + 16, hy + 12, 260, 15, p->hp / p->maxHp, 0x22C55EFF);
+    drawBar(hx + 16, hy + 30, 260, 11, p->mana / p->maxMana, 0x38BDF8FF);
+    drawBar(hx + 16, hy + 44, 260, 6, p->xp / p->xpToNext, 0xA855F7FF);
+    drawText(hx + 20, hy + 56, "LVL " + std::to_string(p->level) + "  AD:" +
              std::to_string(static_cast<int>(p->attackDamage)) + "  AP:" +
              std::to_string(static_cast<int>(p->abilityPower)), 2, 0xCBD5E1FF);
+
+    // Active Buff badges
+    int bx = hx + 20;
+    if (p->blueBuffTimer > 0.0f) { drawText(bx, hy + 76, "BLUE", 2, 0x38BDF8FF); bx += 56; }
+    if (p->redBuffTimer > 0.0f)  { drawText(bx, hy + 76, "RED", 2, 0xF87171FF); bx += 46; }
+    if (p->drakeBuffTimer > 0.0f){ drawText(bx, hy + 76, "DRAKE", 2, 0xFBBF24FF); bx += 68; }
+    if (p->heraldBuffTimer > 0.0f){ drawText(bx, hy + 76, "HERALD", 2, 0xC084FCFF); }
+    if (p->stealthed) { drawText(hx + 210, hy + 76, "STEALTH", 2, 0x4ADE80FF); }
 
     // Q E R F (or Controller X Y B LB) ability slots
     const char* keys[4] = {"Q", "E", "R", "F"};
@@ -492,9 +514,19 @@ void Renderer::renderMinimap(const Game& game, int winW, int winH) {
         SDL_RenderDrawPoint(sdl_, x, y);
     }
 
+    // Jungle camps on minimap
+    for (const auto& j : game.jungle()) {
+        if (!j.alive) continue;
+        int x = mx + static_cast<int>(j.pos.x * s);
+        int y = my + static_cast<int>(j.pos.y * s);
+        setColor(0xFBBF24FF);
+        fillCircle(x, y, 3);
+    }
+
     // Champions
     for (const auto& c : game.champions()) {
         if (!c.alive) continue;
+        if (c.stealthed && !c.isPlayer && c.team != Team::Blue) continue;
         int x = mx + static_cast<int>(c.pos.x * s);
         int y = my + static_cast<int>(c.pos.y * s);
         setColor(c.isPlayer ? 0xFACC15FF : (c.team == Team::Blue ? 0x38BDF8FF : 0xF87171FF));
