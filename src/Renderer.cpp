@@ -224,6 +224,14 @@ void Renderer::renderChampSelect(const Game& game, int winW, int winH) {
              "ACHIEVEMENTS: " + std::to_string(game.unlockedAchievementCount()) + " / " +
                  std::to_string(game.achievements().size()),
              2, 0xA855F7FF);
+    const auto& cs = game.career();
+    drawText(cx - 295, 650,
+             "SUMMONER LVL " + std::to_string(cs.summonerLevel()) + " (" +
+                 std::to_string(cs.xpIntoLevel()) + "/" + std::to_string(cs.xpForNextLevel()) + " XP)" +
+                 "   W-L:" + std::to_string(cs.wins) + "-" + std::to_string(cs.matchesPlayed - cs.wins) +
+                 "  K/D:" + std::to_string(cs.totalKills) + "/" + std::to_string(cs.totalDeaths) +
+                 "  CS:" + std::to_string(cs.totalCs),
+             2, 0x38BDF8FF);
 }
 
 void Renderer::renderWorld(const Game& game, int winW, int winH) {
@@ -645,14 +653,18 @@ void Renderer::renderMinimap(const Game& game, int winW, int winH) {
 
 void Renderer::renderEndBanner(const Game& game, int winW, int winH) {
     bool win = (game.phase() == GamePhase::Victory);
-    SDL_Rect box{winW / 2 - 220, winH / 2 - 70, 440, 140};
+    SDL_Rect box{winW / 2 - 230, winH / 2 - 86, 460, 176};
     setColor(0x0F172AF0);
     SDL_RenderFillRect(sdl_, &box);
     setColor(win ? 0xFACC15FF : 0xEF4444FF);
     SDL_RenderDrawRect(sdl_, &box);
 
-    drawText(winW / 2 - 120, winH / 2 - 36, win ? "VICTORY!" : "DEFEAT!", 5, win ? 0xFACC15FF : 0xEF4444FF);
-    drawText(winW / 2 - 155, winH / 2 + 30, "PRESS ENTER OR A TO PLAY AGAIN", 2, 0xCBD5E1FF);
+    drawText(winW / 2 - 120, winH / 2 - 58, win ? "VICTORY!" : "DEFEAT!", 5, win ? 0xFACC15FF : 0xEF4444FF);
+    drawText(winW / 2 - 165, winH / 2 + 6,
+             "SUMMONER LVL " + std::to_string(game.career().summonerLevel()) +
+                 "  (+" + std::to_string(game.lastMatchXpEarned()) + " XP)",
+             2, 0x38BDF8FF);
+    drawText(winW / 2 - 155, winH / 2 + 44, "PRESS ENTER OR A TO PLAY AGAIN", 2, 0xCBD5E1FF);
 }
 
 } // namespace ln

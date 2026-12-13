@@ -221,6 +221,21 @@ struct AchievementToast {
     float timer = 4.0f;
 };
 
+struct CareerStats {
+    int summonerXp = 0;
+    int matchesPlayed = 0;
+    int wins = 0;
+    int totalKills = 0;
+    int totalDeaths = 0;
+    int totalCs = 0;
+    int totalTowers = 0;
+    int totalEpics = 0;
+
+    int summonerLevel() const { return 1 + summonerXp / 250; }
+    int xpIntoLevel() const { return summonerXp % 250; }
+    int xpForNextLevel() const { return 250; }
+};
+
 struct InputState {
     Vec2 move{0.0f, 0.0f};
     Vec2 aim{0.0f, 0.0f};

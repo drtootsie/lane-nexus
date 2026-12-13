@@ -34,6 +34,8 @@ public:
     const std::vector<Ward>& wards() const { return wards_; }
     const std::vector<Achievement>& achievements() const { return achievements_; }
     const std::vector<AchievementToast>& toasts() const { return toasts_; }
+    const CareerStats& career() const { return career_; }
+    int lastMatchXpEarned() const { return lastMatchXpEarned_; }
     int unlockedAchievementCount() const;
     void setSavePath(const std::string& path);
     bool isVisibleToTeam(Vec2 pos, Team team) const;
@@ -82,6 +84,9 @@ private:
     void initAchievements();
     void loadAchievements();
     void saveAchievements() const;
+    void loadCareer();
+    void saveCareer() const;
+    void recordMatchEnd(bool victory);
     void unlockAchievement(const std::string& id);
 
     Champion* findChampById(int id);
@@ -98,9 +103,15 @@ private:
     int redKills_ = 0;
     bool baronSpawned_ = false;
     bool firstBloodClaimed_ = false;
+    bool matchRecorded_ = false;
     int playerJungleClears_ = 0;
     int playerRunesCollected_ = 0;
+    int matchEpicsSlain_ = 0;
+    int matchRedTowersDown_ = 0;
+    int lastMatchXpEarned_ = 0;
     std::string savePath_;
+    std::string careerPath_;
+    CareerStats career_;
 
     std::vector<Champion> champions_;
     std::vector<Minion> minions_;

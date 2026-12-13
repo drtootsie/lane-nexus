@@ -24,8 +24,12 @@ void Game::startMatch(ChampClass playerClass, Lane playerLane) {
     redKills_ = 0;
     baronSpawned_ = false;
     firstBloodClaimed_ = false;
+    matchRecorded_ = false;
     playerJungleClears_ = 0;
     playerRunesCollected_ = 0;
+    matchEpicsSlain_ = 0;
+    matchRedTowersDown_ = 0;
+    lastMatchXpEarned_ = 0;
 
     champions_.clear();
     minions_.clear();
@@ -190,6 +194,7 @@ void Game::update(float dt, const InputState& input) {
             if (phase_ == GamePhase::Victory) {
                 unlockAchievement("nexus_slayer");
             }
+            recordMatchEnd(phase_ == GamePhase::Victory);
             break;
         }
     }
@@ -1347,6 +1352,7 @@ void Game::applyDamageToTower(Tower& t, float dmg, int attackerChampId) {
             atk->gold += 100;
         }
         if (t.team == Team::Red) {
+            matchRedTowersDown_++;
             const Champion* p = player();
             const Champion* atk = findChampById(attackerChampId);
             if ((atk && atk->isPlayer) || (p && p->alive && dist(p->pos, t.pos) < 550.0f)) {
@@ -1389,6 +1395,9 @@ void Game::applyDamageToJungle(JungleCamp& j, float dmg, int attackerChampId) {
             } else { // Herald
                 atk->heraldBuffTimer = 40.0f;
                 addPopup(j.pos, "HERALD SIEGE!", 0xC084FCFF);
+            }
+            if (atk->team == Team::Blue && (j.name == "Drake" || j.name == "Herald" || j.name == "Baron")) {
+                matchEpicsSlain_++;
             }
             if (atk->isPlayer) {
                 playerJungleClears_++;
@@ -1535,7 +1544,14 @@ void Game::initAchievements() {
 
 void Game::setSavePath(const std::string& path) {
     savePath_ = path;
+    size_t pos = path.rfind("achievements.txt");
+    if (pos != std::string::npos) {
+        careerPath_ = path.substr(0, pos) + "career.txt";
+    } else {
+        careerPath_ = path + ".career";
+    }
     loadAchievements();
+    loadCareer();
 }
 
 void Game::loadAchievements() {
@@ -1564,9 +1580,68 @@ void Game::unlockAchievement(const std::string& id) {
         if (a.id == id && !a.unlocked) {
             a.unlocked = true;
             toasts_.push_back({a.title, a.desc, 4.0f});
+            career_.summonerXp += 50;
             saveAchievements();
+            saveCareer();
             break;
         }
+    }
+}
+
+void Game::loadCareer() {
+    if (careerPath_.empty()) return;
+    std::ifstream in(careerPath_);
+    if (!in.is_open()) return;
+    in >> career_.summonerXp
+       >> career_.matchesPlayed
+       >> career_.wins
+       >> career_.totalKills
+       >> career_.totalDeaths
+       >> career_.totalCs
+       >> career_.totalTowers
+       >> career_.totalEpics;
+}
+
+void Game::saveCareer() const {
+    if (careerPath_.empty()) return;
+    std::ofstream out(careerPath_, std::ios::trunc);
+    if (!out.is_open()) return;
+    out << career_.summonerXp << "\n"
+        << career_.matchesPlayed << "\n"
+        << career_.wins << "\n"
+        << career_.totalKills << "\n"
+        << career_.totalDeaths << "\n"
+        << career_.totalCs << "\n"
+        << career_.totalTowers << "\n"
+        << career_.totalEpics << "\n";
+}
+
+void Game::recordMatchEnd(bool victory) {
+    if (matchRecorded_) return;
+    matchRecorded_ = true;
+
+    const Champion* p = player();
+    int kills = p ? p->kills : 0;
+    int deaths = p ? p->deaths : 0;
+    int cs = p ? p->cs : 0;
+
+    int prevLvl = career_.summonerLevel();
+    int xpEarned = (victory ? 150 : 80) + kills * 15 + cs + matchRedTowersDown_ * 20 + matchEpicsSlain_ * 25;
+    lastMatchXpEarned_ = xpEarned;
+
+    career_.summonerXp += xpEarned;
+    career_.matchesPlayed++;
+    if (victory) career_.wins++;
+    career_.totalKills += kills;
+    career_.totalDeaths += deaths;
+    career_.totalCs += cs;
+    career_.totalTowers += matchRedTowersDown_;
+    career_.totalEpics += matchEpicsSlain_;
+    saveCareer();
+
+    if (career_.summonerLevel() > prevLvl) {
+        toasts_.push_back({"SUMMONER LVL " + std::to_string(career_.summonerLevel()),
+                           "PROFILE LEVEL UP!", 4.5f});
     }
 }
 

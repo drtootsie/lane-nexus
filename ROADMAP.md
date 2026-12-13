@@ -27,4 +27,4 @@ A living backlog of League of Legends and Dota 2 mechanics to implement incremen
 - [ ] **Town Portal Scroll (`TP`):** Channel to teleport directly to any allied Tower.
 - [ ] **Active Items / 6-Slot Shop:** Blink Dagger, BKB (spell-immunity shield), Lifesteal, Crit, and Boots.
 - [ ] **Buyback:** Spend gold while dead to respawn immediately (with cooldown).
-- [x] **Achievements & Meta-Progression:** Persistent unlockable achievements (`First Blood`, `Tower Breaker`, `Jungle King`, `Rune Hunter`, `Nexus Slayer`) saved via `SDL_GetPrefPath` with in-game toast popups.
+- [x] **Achievements & Meta-Progression:** Persistent unlockable achievements (`First Blood`, `Tower Breaker`, `Jungle King`, `Rune Hunter`, `Nexus Slayer`), Summoner Level XP, and cross-match career metrics (`W-L`, `K/D`, `CS`, `Towers`, `Epics`) saved via `SDL_GetPrefPath` with in-game toast popups.
