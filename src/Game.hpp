@@ -53,6 +53,7 @@ public:
 
 private:
     void spawnChampion(bool isPlayer, Team team, Lane lane, ChampClass cls, bool isJungler = false);
+    friend struct GameTestAccess;
     void spawnMinionWave();
     void updateChampion(Champion& c, float dt, const InputState* playerInput);
     void computeAiInput(const Champion& c, InputState& outInput);

@@ -384,6 +384,9 @@ void Renderer::renderWorld(const Game& game, int winW, int winH) {
             drawCircle(p.x, p.y, static_cast<int>(m.radius + 5));
         }
         drawBar(p.x - 16, p.y - 22, 32, 4, m.hp / m.maxHp, col);
+        if (m.team == Team::Blue && m.hp < m.maxHp * 0.5f) {
+            drawText(p.x - 2, p.y - 35, "!", 2, 0x38BDF8FF);
+        }
     }
 
     // Champions

@@ -107,6 +107,7 @@ struct Champion {
     int kills = 0;
     int deaths = 0;
     int cs = 0;
+    int denies = 0;
 
     float hp = 680.0f;
     float maxHp = 680.0f;
@@ -170,6 +171,7 @@ struct Projectile {
     float slowDuration = 0.0f;
     bool piercing = false;
     bool isUlt = false;
+    bool canDeny = false;
     uint32_t color = 0x38BDF8FF;
     std::vector<int> hitIds;
 };

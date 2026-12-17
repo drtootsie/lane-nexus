@@ -549,6 +549,16 @@ void Game::performAutoAttack(Champion& c) {
             for (auto& j : jungle_) {
                 if (j.alive && dist(c.pos, j.pos) <= c.attackRange + j.radius) {
                     applyDamageToJungle(j, c.attackDamage, c.id);
+                    hitAny = true;
+                    break;
+                }
+            }
+        }
+        if (!hitAny) {
+            for (auto& m : minions_) {
+                if (m.alive && m.team == c.team && m.hp < m.maxHp * 0.5f &&
+                    dist(c.pos, m.pos) <= c.attackRange + m.radius) {
+                    applyDamageToMinion(m, aaDmg, c.id);
                     break;
                 }
             }
@@ -559,6 +569,17 @@ void Game::performAutoAttack(Champion& c) {
         Vec2 nearest = findNearestEnemyTarget(c.pos, c.team, c.attackRange + 35.0f);
         if (nearest.lenSq() > 0.1f) {
             dir = (nearest - c.pos).normalized();
+        } else {
+            float bestD = c.attackRange + 35.0f;
+            for (const auto& m : minions_) {
+                if (m.alive && m.team == c.team && m.hp < m.maxHp * 0.5f) {
+                    float d = dist(c.pos, m.pos);
+                    if (d < bestD) {
+                        bestD = d;
+                        dir = (m.pos - c.pos).normalized();
+                    }
+                }
+            }
         }
         Projectile p;
         p.id = nextEntityId_++;
@@ -569,6 +590,7 @@ void Game::performAutoAttack(Champion& c) {
         p.radius = 7.0f;
         p.damage = aaDmg;
         p.life = (c.attackRange + 50.0f) / 640.0f;
+        p.canDeny = true;
         p.color = (c.team == Team::Blue) ? 0x60A5FAFF : 0xF87171FF;
         projectiles_.push_back(p);
     }
@@ -1187,7 +1209,9 @@ void Game::updateProjectiles(float dt) {
         if (p.life <= 0.0f) continue;
 
         for (auto& m : minions_) {
-            if (!m.alive || m.team == p.team || alreadyHit(m.id)) continue;
+            if (!m.alive || alreadyHit(m.id)) continue;
+            bool canHitAlly = p.canDeny && m.team == p.team && m.hp < m.maxHp * 0.5f;
+            if (m.team == p.team && !canHitAlly) continue;
             if (dist(p.pos, m.pos) <= p.radius + m.radius) {
                 p.hitIds.push_back(m.id);
                 applyDamageToMinion(m, p.damage, p.ownerId);
@@ -1326,6 +1350,12 @@ void Game::applyDamageToMinion(Minion& m, float dmg, int attackerChampId) {
         m.alive = false;
         Team killerTeam = (m.team == Team::Blue) ? Team::Red : Team::Blue;
         if (auto* atk = findChampById(attackerChampId)) {
+            if (atk->team == m.team) {
+                atk->denies++;
+                addPopup(m.pos, "DENIED!", 0x38BDF8FF);
+                awardXpNear(m.pos, killerTeam, 11.0f);
+                return;
+            }
             int g = m.isCaster ? 32 : 24;
             atk->gold += g;
             atk->cs++;

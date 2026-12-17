@@ -23,7 +23,7 @@ A living backlog of League of Legends and Dota 2 mechanics to implement incremen
 
 ### Dota 2 Mechanics
 - [x] **River Power Runes:** Periodic runes (`Double Damage`, `Haste`, `Regen`) spawning in top/bot river every 45s.
-- [ ] **Creep Denying:** Attack your own low-HP (<50%) minions to deny enemy gold & halve XP.
+- [x] **Creep Denying:** Attack your own low-HP (<50%) minions to deny enemy gold & halve XP.
 - [ ] **Town Portal Scroll (`TP`):** Channel to teleport directly to any allied Tower.
 - [ ] **Active Items / 6-Slot Shop:** Blink Dagger, BKB (spell-immunity shield), Lifesteal, Crit, and Boots.
 - [ ] **Buyback:** Spend gold while dead to respawn immediately (with cooldown).
