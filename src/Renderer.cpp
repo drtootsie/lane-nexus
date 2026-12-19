@@ -159,6 +159,10 @@ void Renderer::render(const Game& game, int winW, int winH) {
     renderHud(game, winW, winH);
     renderMinimap(game, winW, winH);
 
+    if (game.scoreboardOpen() && game.phase() == GamePhase::Playing) {
+        renderScoreboard(game, winW, winH);
+    }
+
     if (game.phase() == GamePhase::Victory || game.phase() == GamePhase::Defeat) {
         renderEndBanner(game, winW, winH);
     }
@@ -201,6 +205,13 @@ void Renderer::renderChampSelect(const Game& game, int winW, int winH) {
         SDL_RenderDrawRect(sdl_, &box);
         drawText(x + 18, y + 20, names[i], 3, cols[i]);
         drawText(x + 18, y + 66, descs[i], 2, 0xCBD5E1FF);
+        const auto cls = static_cast<ChampClass>(i);
+        const auto& cm = game.career().champMastery(cls);
+        int tier = game.career().champMasteryTier(cls);
+        std::string mText = "M" + std::to_string(tier) + "  " +
+                            std::to_string(cm.wins) + "W " +
+                            std::to_string(cm.kills) + "K";
+        drawText(x + 18, y + 90, mText, 1, tier > 0 ? 0xFACC15FF : 0x64748BFF);
     }
 
     // Lane Selector
@@ -232,6 +243,12 @@ void Renderer::renderChampSelect(const Game& game, int winW, int winH) {
                  "  K/D:" + std::to_string(cs.totalKills) + "/" + std::to_string(cs.totalDeaths) +
                  "  CS:" + std::to_string(cs.totalCs),
              2, 0x38BDF8FF);
+    std::string perkLine = "PERKS: ";
+    if (cs.hasPerkLvl3()) perkLine += "LVL3 +100G  ";
+    if (cs.hasPerkLvl5()) perkLine += "LVL5 +80HP +5AD  ";
+    if (cs.hasPerkLvl10()) perkLine += "LVL10 +15SPD +8AP";
+    if (!cs.hasPerkLvl3()) perkLine = "NEXT PERK AT SUMMONER LVL 3: +100G START";
+    drawText(cx - 260, 678, perkLine, 2, cs.hasPerkLvl3() ? 0xFACC15FF : 0x64748BFF);
 }
 
 void Renderer::renderWorld(const Game& game, int winW, int winH) {
@@ -693,7 +710,7 @@ void Renderer::renderHud(const Game& game, int winW, int winH) {
     }
 
     // Shop quick-buy & active items hint
-    drawText(hx + 295, hy + 74, "P/UP:SHOP  1-3:STAT  Z/L:ACT1  X/R:ACT2", 2, p->gold >= 200 ? 0xFACC15FF : 0x64748BFF);
+    drawText(hx + 275, hy + 74, "P/UP:SHOP TAB/START:BOARD 1-3:STAT Z/X:ACT", 2, p->gold >= 200 ? 0xFACC15FF : 0x64748BFF);
 
     if (!p->alive) {
         drawText(winW / 2 - 110, winH / 2 - 20,
@@ -785,6 +802,75 @@ void Renderer::renderMinimap(const Game& game, int winW, int winH) {
         setColor(c.isPlayer ? 0xFACC15FF : (c.team == Team::Blue ? 0x38BDF8FF : 0xF87171FF));
         fillCircle(x, y, c.isPlayer ? 5 : 4);
     }
+}
+
+void Renderer::renderScoreboard(const Game& game, int winW, int winH) {
+    const int w = 780;
+    const int h = 410;
+    const int sx = (winW - w) / 2;
+    const int sy = (winH - h) / 2 - 20;
+
+    SDL_Rect bg{sx, sy, w, h};
+    setColor(0x0B1320F2);
+    SDL_RenderFillRect(sdl_, &bg);
+    setColor(0x38BDF8FF);
+    SDL_RenderDrawRect(sdl_, &bg);
+
+    drawText(sx + 20, sy + 16,
+             "SCOREBOARD   BLUE " + std::to_string(game.blueKills()) +
+                 " - " + std::to_string(game.redKills()) + " RED",
+             3, 0xFFFFFFFF);
+    drawText(sx + w - 210, sy + 20, "TAB/START: CLOSE", 2, 0x94A3B8FF);
+
+    // Column headers
+    const int colName = sx + 22;
+    const int colLane = sx + 230;
+    const int colLvl  = sx + 320;
+    const int colKda  = sx + 400;
+    const int colCs   = sx + 560;
+    const int colGold = sx + 645;
+
+    const int headerY = sy + 56;
+    drawText(colName, headerY, "CHAMPION", 2, 0x94A3B8FF);
+    drawText(colLane, headerY, "ROLE", 2, 0x94A3B8FF);
+    drawText(colLvl,  headerY, "LVL", 2, 0x94A3B8FF);
+    drawText(colKda,  headerY, "K / D / A", 2, 0x94A3B8FF);
+    drawText(colCs,   headerY, "CS", 2, 0x94A3B8FF);
+    drawText(colGold, headerY, "GOLD", 2, 0x94A3B8FF);
+
+    auto drawTeamBlock = [&](Team team, int startY, const char* title, uint32_t titleCol) {
+        drawText(sx + 22, startY, title, 2, titleCol);
+        int rowY = startY + 24;
+        for (const auto& c : game.champions()) {
+            if (c.team != team) continue;
+            SDL_Rect rowBg{sx + 16, rowY - 4, w - 32, 30};
+            setColor(c.isPlayer ? 0x1E3A8ACC : (team == Team::Blue ? 0x0F172ACC : 0x1F1218CC));
+            SDL_RenderFillRect(sdl_, &rowBg);
+            setColor(c.isPlayer ? 0xFACC15FF : 0x334155FF);
+            SDL_RenderDrawRect(sdl_, &rowBg);
+
+            uint32_t rowCol = c.isPlayer ? 0xFACC15FF : (c.alive ? 0xE2E8F0FF : 0x94A3B8FF);
+            std::string cname = c.name;
+            if (!c.alive) cname += " DEAD";
+            std::string role = c.isJungler ? "JG"
+                : (c.assignedLane == Lane::Top ? "TOP"
+                : (c.assignedLane == Lane::Mid ? "MID" : "BOT"));
+            std::string kda = std::to_string(c.kills) + " / " +
+                              std::to_string(c.deaths) + " / " +
+                              std::to_string(c.assists);
+
+            drawText(colName, rowY + 4, cname, 2, rowCol);
+            drawText(colLane, rowY + 4, role, 2, 0x94A3B8FF);
+            drawText(colLvl,  rowY + 4, std::to_string(c.level), 2, 0x38BDF8FF);
+            drawText(colKda,  rowY + 4, kda, 2, rowCol);
+            drawText(colCs,   rowY + 4, std::to_string(c.cs), 2, 0xCBD5E1FF);
+            drawText(colGold, rowY + 4, std::to_string(c.gold) + "G", 2, 0xFACC15FF);
+            rowY += 34;
+        }
+    };
+
+    drawTeamBlock(Team::Blue, sy + 84, "BLUE TEAM", 0x38BDF8FF);
+    drawTeamBlock(Team::Red, sy + 246, "RED TEAM", 0xF87171FF);
 }
 
 void Renderer::renderEndBanner(const Game& game, int winW, int winH) {

@@ -30,8 +30,8 @@ A living backlog of League of Legends and Dota 2 mechanics to implement incremen
 - [x] **Achievements & Meta-Progression:** Persistent unlockable achievements (`First Blood`, `Tower Breaker`, `Jungle King`, `Rune Hunter`, `Nexus Slayer`), Summoner Level XP, and cross-match career metrics (`W-L`, `K/D`, `CS`, `Towers`, `Epics`) saved via `SDL_GetPrefPath` with in-game toast popups.
 
 ### Progression, Polish & Player-DNA Mechanics
-- [ ] **Summoner Level Perks & Champion Mastery:** Milestone starter perks at Summoner Levels 3/5/10 + per-champion win/kill mastery saved in `career.txt`.
-- [ ] **Match Scoreboard (`Start` / `Tab`):** Live 4v4 K/D/A, CS, and Gold modal overlay.
+- [x] **Summoner Level Perks & Champion Mastery:** Milestone starter perks at Summoner Levels 3/5/10 + per-champion win/kill mastery saved in `career.txt`.
+- [x] **Match Scoreboard (`Start` / `Tab`):** Live 4v4 K/D/A, CS, and Gold modal overlay.
 - [ ] **Hades-Style Level-Up Boons (Lvl 6 / 11 / 16):** 1-of-3 gamepad augment draft (*Chain Lightning AA*, *Vampiric Abilities*, *Cooldown Dash*).
 - [ ] **Nemesis Rival System (*Shadow of War*):** An enemy AI who kills you becomes a crowned Nemesis with a bonus gold bounty until avenged.
 - [ ] **Multi-Kill & MVP Callouts (*Overwatch* / *Smash*):** *DOUBLE KILL!*, *TRIPLE KILL!*, *RAMPAGE!* announcer banners + end-of-match MVP stat line.

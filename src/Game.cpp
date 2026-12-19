@@ -26,6 +26,7 @@ void Game::startMatch(ChampClass playerClass, Lane playerLane) {
     baronSpawned_ = false;
     firstBloodClaimed_ = false;
     matchRecorded_ = false;
+    scoreboardOpen_ = false;
     playerJungleClears_ = 0;
     playerRunesCollected_ = 0;
     matchEpicsSlain_ = 0;
@@ -109,7 +110,25 @@ void Game::spawnChampion(bool isPlayer, Team team, Lane lane, ChampClass cls, bo
     }
     c.hp = c.maxHp;
     c.mana = c.maxMana;
+    if (isPlayer) {
+        applySummonerPerks(c);
+    }
     champions_.push_back(c);
+}
+
+void Game::applySummonerPerks(Champion& c) const {
+    if (career_.hasPerkLvl3()) {
+        c.gold += 100;
+    }
+    if (career_.hasPerkLvl5()) {
+        c.maxHp += 80.0f;
+        c.hp = c.maxHp;
+        c.attackDamage += 5.0f;
+    }
+    if (career_.hasPerkLvl10()) {
+        c.moveSpeed += 15.0f;
+        c.abilityPower += 8.0f;
+    }
 }
 
 const Champion* Game::player() const {
@@ -162,6 +181,16 @@ int Game::redTowersLeft() const {
 
 void Game::update(float dt, const InputState& input) {
     if (phase_ != GamePhase::Playing) return;
+
+    if (input.scoreboardToggle) {
+        scoreboardOpen_ = !scoreboardOpen_;
+        if (scoreboardOpen_) {
+            if (Champion* p = mutablePlayer()) {
+                p->shopOpen = false;
+                p->tpSelecting = false;
+            }
+        }
+    }
 
     matchTime_ += dt;
     waveTimer_ -= dt;
@@ -413,6 +442,7 @@ void Game::updateChampion(Champion& c, float dt, const InputState* in) {
                 }
                 c.tpSelecting = true;
                 c.tpTargetTowerId = bestId;
+                if (c.isPlayer) scoreboardOpen_ = false;
             }
         } else {
             addPopup(c.pos, "TP ON CD", 0x94A3B8FF);
@@ -422,7 +452,10 @@ void Game::updateChampion(Champion& c, float dt, const InputState* in) {
     // 6-Slot Shop toggle & navigation
     if (in->shopToggle) {
         c.shopOpen = !c.shopOpen;
-        if (c.shopOpen) c.tpSelecting = false;
+        if (c.shopOpen) {
+            c.tpSelecting = false;
+            if (c.isPlayer) scoreboardOpen_ = false;
+        }
     }
     if (c.shopOpen) {
         if (in->shopCycle != 0) {
@@ -1684,6 +1717,19 @@ void Game::applyDamageToChampion(Champion& target, float dmg, int attackerChampI
         if (auto* atk = findChampById(attackerChampId)) {
             atk->lastHitEnemyChampTime = matchTime_;
         }
+        if (attackerTeam != target.team) {
+            bool updated = false;
+            for (auto& entry : target.recentAttackers) {
+                if (entry.first == attackerChampId) {
+                    entry.second = matchTime_;
+                    updated = true;
+                    break;
+                }
+            }
+            if (!updated) {
+                target.recentAttackers.emplace_back(attackerChampId, matchTime_);
+            }
+        }
     }
     if (target.shield > 0.0f) {
         float absorbed = std::min(target.shield, dmg);
@@ -1697,6 +1743,17 @@ void Game::applyDamageToChampion(Champion& target, float dmg, int attackerChampI
         target.respawnTimer = 6.0f + target.level * 1.2f;
         if (attackerTeam == Team::Blue) blueKills_++;
         else if (attackerTeam == Team::Red) redKills_++;
+
+        for (const auto& entry : target.recentAttackers) {
+            if (entry.first != attackerChampId && (matchTime_ - entry.second) <= 10.0f) {
+                if (auto* assister = findChampById(entry.first)) {
+                    if (assister->team != target.team) {
+                        assister->assists++;
+                    }
+                }
+            }
+        }
+        target.recentAttackers.clear();
 
         if (auto* atk = findChampById(attackerChampId)) {
             atk->kills++;
@@ -1994,6 +2051,7 @@ void Game::loadCareer() {
     if (careerPath_.empty()) return;
     std::ifstream in(careerPath_);
     if (!in.is_open()) return;
+    career_.mastery = {};
     in >> career_.summonerXp
        >> career_.matchesPlayed
        >> career_.wins
@@ -2002,6 +2060,14 @@ void Game::loadCareer() {
        >> career_.totalCs
        >> career_.totalTowers
        >> career_.totalEpics;
+    for (size_t i = 0; i < career_.mastery.size(); ++i) {
+        int g = 0, w = 0, k = 0;
+        if (in >> g >> w >> k) {
+            career_.mastery[i] = {g, w, k};
+        } else {
+            break;
+        }
+    }
 }
 
 void Game::saveCareer() const {
@@ -2016,6 +2082,9 @@ void Game::saveCareer() const {
         << career_.totalCs << "\n"
         << career_.totalTowers << "\n"
         << career_.totalEpics << "\n";
+    for (const auto& m : career_.mastery) {
+        out << m.games << " " << m.wins << " " << m.kills << "\n";
+    }
 }
 
 void Game::recordMatchEnd(bool victory) {
@@ -2026,6 +2095,7 @@ void Game::recordMatchEnd(bool victory) {
     int kills = p ? p->kills : 0;
     int deaths = p ? p->deaths : 0;
     int cs = p ? p->cs : 0;
+    ChampClass cls = p ? p->archetype : selectedClass;
 
     int prevLvl = career_.summonerLevel();
     int xpEarned = (victory ? 150 : 80) + kills * 15 + cs + matchRedTowersDown_ * 20 + matchEpicsSlain_ * 25;
@@ -2039,11 +2109,21 @@ void Game::recordMatchEnd(bool victory) {
     career_.totalCs += cs;
     career_.totalTowers += matchRedTowersDown_;
     career_.totalEpics += matchEpicsSlain_;
+
+    auto& cm = career_.mastery[static_cast<size_t>(cls) % 6];
+    cm.games++;
+    if (victory) cm.wins++;
+    cm.kills += kills;
+
     saveCareer();
 
-    if (career_.summonerLevel() > prevLvl) {
-        toasts_.push_back({"SUMMONER LVL " + std::to_string(career_.summonerLevel()),
-                           "PROFILE LEVEL UP!", 4.5f});
+    int newLvl = career_.summonerLevel();
+    if (newLvl > prevLvl) {
+        std::string desc = "PROFILE LEVEL UP!";
+        if (prevLvl < 3 && newLvl >= 3) desc = "PERK UNLOCKED: +100G START!";
+        else if (prevLvl < 5 && newLvl >= 5) desc = "PERK UNLOCKED: +80HP +5AD!";
+        else if (prevLvl < 10 && newLvl >= 10) desc = "PERK UNLOCKED: +15SPD +8AP!";
+        toasts_.push_back({"SUMMONER LVL " + std::to_string(newLvl), desc, 4.5f});
     }
 }
 

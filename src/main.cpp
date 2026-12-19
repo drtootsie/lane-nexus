@@ -74,6 +74,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
     bool prevTp = false, prevTpLeft = false, prevTpRight = false, prevAttack = false;
     bool prevShopToggle = false, prevShopLeft = false, prevShopRight = false, prevShopBuy = false;
     bool prevItem1 = false, prevItem2 = false, prevBuyback = false;
+    bool prevScoreboard = false;
     Uint64 prevTicks = SDL_GetPerformanceCounter();
     const double freq = static_cast<double>(SDL_GetPerformanceFrequency());
 
@@ -179,7 +180,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
         bool b1 = kb[SDL_SCANCODE_1];
         bool b2 = kb[SDL_SCANCODE_2];
         bool b3 = kb[SDL_SCANCODE_3];
-        bool shopBtn = kb[SDL_SCANCODE_P] || kb[SDL_SCANCODE_TAB];
+        bool shopBtn = kb[SDL_SCANCODE_P];
         bool item1Btn = kb[SDL_SCANCODE_Z] || kb[SDL_SCANCODE_5];
         bool item2Btn = kb[SDL_SCANCODE_X] || kb[SDL_SCANCODE_6];
         bool dpadLeft = false, dpadRight = false;
@@ -221,10 +222,16 @@ int main(int /*argc*/, char* /*argv*/[]) {
         input.buy3 = b3 && !prevBuy3;
         prevBuy1 = b1; prevBuy2 = b2; prevBuy3 = b3;
 
-        bool tpBtn = kb[SDL_SCANCODE_G] ||
-                     (pad && SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_START));
+        bool tpBtn = kb[SDL_SCANCODE_G];
         input.tp = (game.phase() == ln::GamePhase::Playing) && tpBtn && !prevTp;
         prevTp = tpBtn;
+
+        bool sbBtn = kb[SDL_SCANCODE_TAB] ||
+                     (pad && SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_START));
+        bool sbEsc = game.scoreboardOpen() && kb[SDL_SCANCODE_ESCAPE];
+        input.scoreboardToggle = (game.phase() == ln::GamePhase::Playing) &&
+                                 ((sbBtn && !prevScoreboard) || sbEsc);
+        prevScoreboard = sbBtn;
 
         const auto* curPlayer = game.player();
         bool shopEsc = curPlayer && curPlayer->shopOpen && kb[SDL_SCANCODE_ESCAPE];
