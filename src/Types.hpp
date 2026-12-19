@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace ln {
@@ -122,6 +123,7 @@ struct Champion {
     int gold = 500;
     int kills = 0;
     int deaths = 0;
+    int assists = 0;
     int cs = 0;
 
     float hp = 680.0f;
@@ -181,8 +183,9 @@ struct Champion {
     bool shopOpen = false;
     int shopCursor = 0;
 
-    // Tower aggro tracking
+    // Tower aggro & assist tracking
     float lastHitEnemyChampTime = -100.0f;
+    std::vector<std::pair<int, float>> recentAttackers;
 };
 
 struct Projectile {
@@ -251,6 +254,12 @@ struct AchievementToast {
     float timer = 4.0f;
 };
 
+struct ChampMastery {
+    int games = 0;
+    int wins = 0;
+    int kills = 0;
+};
+
 struct CareerStats {
     int summonerXp = 0;
     int matchesPlayed = 0;
@@ -260,10 +269,25 @@ struct CareerStats {
     int totalCs = 0;
     int totalTowers = 0;
     int totalEpics = 0;
+    std::array<ChampMastery, 6> mastery{};
 
     int summonerLevel() const { return 1 + summonerXp / 250; }
     int xpIntoLevel() const { return summonerXp % 250; }
     int xpForNextLevel() const { return 250; }
+    bool hasPerkLvl3() const { return summonerLevel() >= 3; }
+    bool hasPerkLvl5() const { return summonerLevel() >= 5; }
+    bool hasPerkLvl10() const { return summonerLevel() >= 10; }
+    const ChampMastery& champMastery(ChampClass cls) const {
+        return mastery[static_cast<size_t>(cls) % 6];
+    }
+    int champMasteryTier(ChampClass cls) const {
+        const auto& m = champMastery(cls);
+        int pts = m.wins * 3 + m.kills + m.games;
+        if (pts >= 25) return 3;
+        if (pts >= 10) return 2;
+        if (pts >= 3) return 1;
+        return 0;
+    }
 };
 
 struct InputState {
@@ -290,6 +314,7 @@ struct InputState {
     bool useItem1 = false;
     bool useItem2 = false;
     bool buyback = false;
+    bool scoreboardToggle = false;
 };
 
 } // namespace ln

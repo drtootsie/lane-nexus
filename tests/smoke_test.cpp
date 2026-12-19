@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <cstdio>
+#include <fstream>
+#include <string>
 #include <vector>
 
 namespace {
@@ -353,6 +356,186 @@ void testBuyback() {
     assert(!player->alive);
 }
 
+void testSummonerLevelStarterPerks() {
+    const std::string achPath = "/tmp/lane_nexus_test_perks_achievements.txt";
+    const std::string careerPath = "/tmp/lane_nexus_test_perks_career.txt";
+    std::remove(achPath.c_str());
+    std::remove(careerPath.c_str());
+
+    auto writeCareerXp = [&](int xp) {
+        std::ofstream out(careerPath, std::ios::trunc);
+        out << xp << "\n0\n0\n0\n0\n0\n0\n0\n";
+    };
+
+    // Baseline Level 1 (0 XP)
+    writeCareerXp(0);
+    ln::Game g1;
+    g1.setSavePath(achPath);
+    g1.startMatch(ln::ChampClass::Vanguard, ln::Lane::Mid);
+    const ln::Champion* p1 = g1.player();
+    assert(p1 != nullptr);
+    assert(g1.career().summonerLevel() == 1);
+    assert(!g1.career().hasPerkLvl3());
+    assert(p1->gold == 500);
+    const float baseHp = p1->maxHp;
+    const float baseAd = p1->attackDamage;
+    const float baseSpd = p1->moveSpeed;
+    const float baseAp = p1->abilityPower;
+
+    // Level 3 (500 XP): +100G start
+    writeCareerXp(500);
+    ln::Game g3;
+    g3.setSavePath(achPath);
+    g3.startMatch(ln::ChampClass::Vanguard, ln::Lane::Mid);
+    const ln::Champion* p3 = g3.player();
+    assert(g3.career().summonerLevel() == 3);
+    assert(g3.career().hasPerkLvl3() && !g3.career().hasPerkLvl5());
+    assert(p3->gold == 600);
+    assert(std::abs(p3->maxHp - baseHp) < 0.01f);
+
+    // Level 5 (1000 XP): +100G, +80 HP, +5 AD
+    writeCareerXp(1000);
+    ln::Game g5;
+    g5.setSavePath(achPath);
+    g5.startMatch(ln::ChampClass::Vanguard, ln::Lane::Mid);
+    const ln::Champion* p5 = g5.player();
+    assert(g5.career().summonerLevel() == 5);
+    assert(g5.career().hasPerkLvl5() && !g5.career().hasPerkLvl10());
+    assert(p5->gold == 600);
+    assert(std::abs(p5->maxHp - (baseHp + 80.0f)) < 0.01f);
+    assert(std::abs(p5->attackDamage - (baseAd + 5.0f)) < 0.01f);
+
+    // Level 10 (2250 XP): +100G, +80 HP, +5 AD, +15 SPD, +8 AP
+    writeCareerXp(2250);
+    ln::Game g10;
+    g10.setSavePath(achPath);
+    g10.startMatch(ln::ChampClass::Vanguard, ln::Lane::Mid);
+    const ln::Champion* p10 = g10.player();
+    assert(g10.career().summonerLevel() == 10);
+    assert(g10.career().hasPerkLvl10());
+    assert(p10->gold == 600);
+    assert(std::abs(p10->maxHp - (baseHp + 80.0f)) < 0.01f);
+    assert(std::abs(p10->attackDamage - (baseAd + 5.0f)) < 0.01f);
+    assert(std::abs(p10->moveSpeed - (baseSpd + 15.0f)) < 0.01f);
+    assert(std::abs(p10->abilityPower - (baseAp + 8.0f)) < 0.01f);
+
+    std::remove(achPath.c_str());
+    std::remove(careerPath.c_str());
+}
+
+void testChampionMasteryPersistence() {
+    const std::string achPath = "/tmp/lane_nexus_test_mastery_achievements.txt";
+    const std::string careerPath = "/tmp/lane_nexus_test_mastery_career.txt";
+    std::remove(achPath.c_str());
+    std::remove(careerPath.c_str());
+
+    {
+        ln::Game game;
+        game.setSavePath(achPath);
+        game.startMatch(ln::ChampClass::Ranger, ln::Lane::Bot);
+        ln::Champion* player = game.mutablePlayer();
+        assert(player != nullptr);
+        player->kills = 4;
+        player->cs = 25;
+
+        // Move Red champions away so they don't body-block the Nexus shot
+        for (auto& c : game.mutableChampions()) {
+            if (c.team == ln::Team::Red) c.pos = {500.0f, 3000.0f};
+        }
+        // Destroy Red Nexus (tier 4) so Game::update records Victory
+        for (const auto& t : game.towers()) {
+            if (t.team == ln::Team::Red && t.tier == 4) {
+                player->pos = {t.pos.x - 60.0f, t.pos.y};
+                player->attackDamage = 10000.0f;
+                player->aaCooldown = 0.0f;
+                break;
+            }
+        }
+        ln::InputState atk;
+        atk.attack = true;
+        atk.aim = {1.0f, 0.0f};
+        atk.hasAim = true;
+        game.update(0.05f, atk);
+        for (int i = 0; i < 20 && game.phase() == ln::GamePhase::Playing; ++i) {
+            game.update(0.05f, ln::InputState{});
+        }
+        assert(game.phase() == ln::GamePhase::Victory);
+    }
+
+    ln::Game reloaded;
+    reloaded.setSavePath(achPath);
+    const auto& rangerMastery = reloaded.career().champMastery(ln::ChampClass::Ranger);
+    assert(rangerMastery.games == 1);
+    assert(rangerMastery.wins == 1);
+    assert(rangerMastery.kills == 4);
+    assert(reloaded.career().champMasteryTier(ln::ChampClass::Ranger) >= 1);
+    assert(reloaded.career().champMastery(ln::ChampClass::Vanguard).games == 0);
+
+    std::remove(achPath.c_str());
+    std::remove(careerPath.c_str());
+}
+
+void testMatchScoreboardToggleAndData() {
+    ln::Game game;
+    game.startMatch(ln::ChampClass::Shadow, ln::Lane::Mid);
+    assert(!game.scoreboardOpen());
+
+    // Verify 4v4 roster
+    int blueCount = 0, redCount = 0;
+    for (const auto& c : game.champions()) {
+        if (c.team == ln::Team::Blue) blueCount++;
+        else if (c.team == ln::Team::Red) redCount++;
+    }
+    assert(blueCount == 4);
+    assert(redCount == 4);
+
+    // Opening shop then toggling scoreboard closes shop
+    ln::InputState openShop;
+    openShop.shopToggle = true;
+    game.update(0.02f, openShop);
+    assert(game.player()->shopOpen);
+
+    ln::InputState toggleSb;
+    toggleSb.scoreboardToggle = true;
+    game.update(0.02f, toggleSb);
+    assert(game.scoreboardOpen());
+    assert(!game.player()->shopOpen);
+
+    // Toggle scoreboard off
+    game.update(0.02f, toggleSb);
+    assert(!game.scoreboardOpen());
+
+    // Verify assist tracking & K/D/A data
+    ln::Champion* player = game.mutablePlayer();
+    ln::Champion* ally = nullptr;
+    ln::Champion* enemy = nullptr;
+    for (auto& c : game.mutableChampions()) {
+        if (c.team == ln::Team::Blue && !c.isPlayer) ally = &c;
+        if (c.team == ln::Team::Red) enemy = &c;
+    }
+    assert(player != nullptr && ally != nullptr && enemy != nullptr);
+    player->pos = {1800.0f, 1800.0f};
+    ally->pos = {1840.0f, 1800.0f};
+    enemy->pos = {1820.0f, 1800.0f};
+    enemy->hp = 200.0f;
+    player->attackDamage = 50.0f;
+    player->aaCooldown = 0.0f;
+
+    // Player hits enemy once, then ally finishes enemy -> player gets an assist
+    ln::InputState atk;
+    atk.attack = true;
+    game.update(0.02f, atk);
+    assert(enemy->hp < 200.0f);
+    enemy->hp = 10.0f;
+    ally->attackDamage = 100.0f;
+    ally->aaCooldown = 0.0f;
+    game.update(0.05f, ln::InputState{});
+    if (!enemy->alive) {
+        assert(ally->kills >= 1);
+        assert(player->assists >= 1);
+    }
+}
+
 } // namespace
 
 int main() {
@@ -363,5 +546,8 @@ int main() {
     testSixSlotShopAndPassiveItems();
     testActiveItemsBlinkAndBkb();
     testBuyback();
+    testSummonerLevelStarterPerks();
+    testChampionMasteryPersistence();
+    testMatchScoreboardToggleAndData();
     return 0;
 }

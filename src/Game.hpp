@@ -35,6 +35,7 @@ public:
     const std::vector<Achievement>& achievements() const { return achievements_; }
     const std::vector<AchievementToast>& toasts() const { return toasts_; }
     const CareerStats& career() const { return career_; }
+    bool scoreboardOpen() const { return scoreboardOpen_; }
     int lastMatchXpEarned() const { return lastMatchXpEarned_; }
     int unlockedAchievementCount() const;
     void setSavePath(const std::string& path);
@@ -66,6 +67,7 @@ public:
 
 private:
     void spawnChampion(bool isPlayer, Team team, Lane lane, ChampClass cls, bool isJungler = false);
+    void applySummonerPerks(Champion& c) const;
     void spawnMinionWave();
     void updateChampion(Champion& c, float dt, const InputState* playerInput);
     void computeAiInput(const Champion& c, InputState& outInput);
@@ -121,6 +123,7 @@ private:
     bool baronSpawned_ = false;
     bool firstBloodClaimed_ = false;
     bool matchRecorded_ = false;
+    bool scoreboardOpen_ = false;
     int playerJungleClears_ = 0;
     int playerRunesCollected_ = 0;
     int matchEpicsSlain_ = 0;
