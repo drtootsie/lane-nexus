@@ -587,11 +587,35 @@ void Renderer::renderHud(const Game& game, int winW, int winH) {
     if (p->bkbTimer > 0.0f) { drawText(bx, hy + 76, "BKB", 2, 0xFACC15FF); }
     if (p->stealthed) { drawText(hx + 210, hy + 76, "STEALTH", 2, 0x4ADE80FF); }
 
+    // Multi-Kill Announcer Banner (Overwatch / Smash callout)
+    bool hasBanner = !game.banners().empty();
+    if (hasBanner) {
+        const auto& banner = game.banners().back();
+        const int bw = 460;
+        const int bh = 74;
+        const int bx = winW / 2 - bw / 2;
+        const int by = 56;
+        SDL_Rect bbox{bx, by, bw, bh};
+        setColor(0x0B1320F2);
+        SDL_RenderFillRect(sdl_, &bbox);
+        setColor(banner.color);
+        SDL_RenderDrawRect(sdl_, &bbox);
+        SDL_Rect inner{bx + 2, by + 2, bw - 4, bh - 4};
+        SDL_RenderDrawRect(sdl_, &inner);
+
+        int headW = static_cast<int>(banner.headline.size()) * 6 * 4 - 4;
+        drawText(winW / 2 - headW / 2, by + 10, banner.headline, 4, banner.color);
+        int subW = static_cast<int>(banner.subtext.size()) * 6 * 2 - 2;
+        drawText(winW / 2 - subW / 2, by + 44, banner.subtext, 2, 0xF8FAFCFF);
+        float pct = (banner.maxTimer > 0.0f) ? (banner.timer / banner.maxTimer) : 0.0f;
+        drawBar(bx + 12, by + 64, bw - 24, 5, pct, banner.color, 0x1E293BFF);
+    }
+
     // Achievement Toast Popup
     if (!game.toasts().empty()) {
         const auto& toast = game.toasts().front();
         int tx = winW / 2 - 190;
-        int ty = 56;
+        int ty = hasBanner ? 138 : 56;
         SDL_Rect tbox{tx, ty, 380, 52};
         setColor(0x0F172AF0);
         SDL_RenderFillRect(sdl_, &tbox);
@@ -975,18 +999,40 @@ void Renderer::renderBoonDraft(const Game& game, int winW, int winH) {
 
 void Renderer::renderEndBanner(const Game& game, int winW, int winH) {
     bool win = (game.phase() == GamePhase::Victory);
-    SDL_Rect box{winW / 2 - 230, winH / 2 - 86, 460, 176};
-    setColor(0x0F172AF0);
+    const int bw = 560;
+    const int bh = 220;
+    const int bx = winW / 2 - bw / 2;
+    const int by = winH / 2 - bh / 2;
+
+    SDL_Rect box{bx, by, bw, bh};
+    setColor(0x0F172AF2);
     SDL_RenderFillRect(sdl_, &box);
     setColor(win ? 0xFACC15FF : 0xEF4444FF);
     SDL_RenderDrawRect(sdl_, &box);
 
-    drawText(winW / 2 - 120, winH / 2 - 58, win ? "VICTORY!" : "DEFEAT!", 5, win ? 0xFACC15FF : 0xEF4444FF);
-    drawText(winW / 2 - 165, winH / 2 + 6,
-             "SUMMONER LVL " + std::to_string(game.career().summonerLevel()) +
-                 "  (+" + std::to_string(game.lastMatchXpEarned()) + " XP)",
-             2, 0x38BDF8FF);
-    drawText(winW / 2 - 155, winH / 2 + 44, "PRESS ENTER OR A TO PLAY AGAIN", 2, 0xCBD5E1FF);
+    const std::string title = win ? "VICTORY!" : "DEFEAT!";
+    const int titleW = static_cast<int>(title.size()) * 6 * 5 - 5;
+    drawText(winW / 2 - titleW / 2, by + 20, title, 5, win ? 0xFACC15FF : 0xEF4444FF);
+
+    const auto& mvp = game.lastMatchMvp();
+    if (!mvp.statLine.empty()) {
+        SDL_Rect mvpBox{bx + 20, by + 74, bw - 40, 38};
+        setColor(0x1E293BE6);
+        SDL_RenderFillRect(sdl_, &mvpBox);
+        setColor(mvp.team == Team::Blue ? 0x38BDF8FF : 0xF87171FF);
+        SDL_RenderDrawRect(sdl_, &mvpBox);
+        const int mvpW = static_cast<int>(mvp.statLine.size()) * 6 * 2 - 2;
+        drawText(winW / 2 - mvpW / 2, by + 86, mvp.statLine, 2, 0xFACC15FF);
+    }
+
+    const std::string xpLine = "SUMMONER LVL " + std::to_string(game.career().summonerLevel()) +
+                               " (+" + std::to_string(game.lastMatchXpEarned()) + " XP)";
+    const int xpW = static_cast<int>(xpLine.size()) * 6 * 2 - 2;
+    drawText(winW / 2 - xpW / 2, by + 130, xpLine, 2, 0x38BDF8FF);
+
+    const std::string promptLine = "PRESS ENTER OR A TO PLAY AGAIN";
+    const int promptW = static_cast<int>(promptLine.size()) * 6 * 2 - 2;
+    drawText(winW / 2 - promptW / 2, by + 170, promptLine, 2, 0xCBD5E1FF);
 }
 
 } // namespace ln

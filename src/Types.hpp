@@ -197,6 +197,10 @@ struct Champion {
     bool isNemesis = false;
     int nemesisBounty = 0;
     int nemesisKillsOnPlayer = 0;
+
+    // Multi-Kill streak tracking (10s window)
+    int multiKillCount = 0;
+    float multiKillTimer = 0.0f;
 };
 
 enum class BoonId : uint8_t {
@@ -275,6 +279,27 @@ struct AchievementToast {
     std::string title;
     std::string desc;
     float timer = 4.0f;
+};
+
+struct AnnouncerBanner {
+    std::string headline;
+    std::string subtext;
+    uint32_t color = 0xFACC15FF;
+    float timer = 3.2f;
+    float maxTimer = 3.2f;
+};
+
+struct MvpSummary {
+    int championId = -1;
+    Team team = Team::Blue;
+    std::string name;
+    int kills = 0;
+    int deaths = 0;
+    int assists = 0;
+    int cs = 0;
+    int gold = 0;
+    int score = 0;
+    std::string statLine;
 };
 
 struct ChampMastery {

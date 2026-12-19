@@ -32,6 +32,7 @@ void Game::startMatch(ChampClass playerClass, Lane playerLane) {
     matchEpicsSlain_ = 0;
     matchRedTowersDown_ = 0;
     lastMatchXpEarned_ = 0;
+    lastMatchMvp_ = MvpSummary{};
 
     champions_.clear();
     minions_.clear();
@@ -40,6 +41,7 @@ void Game::startMatch(ChampClass playerClass, Lane playerLane) {
     popups_.clear();
     runes_.clear();
     wards_.clear();
+    banners_.clear();
     lightningArcs_.clear();
     map_.createInitialTowers(towers_);
     map_.createInitialJungle(jungle_);
@@ -232,6 +234,9 @@ void Game::update(float dt, const InputState& input) {
     for (auto& toast : toasts_) {
         toast.timer -= dt;
     }
+    for (auto& banner : banners_) {
+        banner.timer -= dt;
+    }
     for (auto& arc : lightningArcs_) {
         arc.timer -= dt;
     }
@@ -249,6 +254,8 @@ void Game::update(float dt, const InputState& input) {
         [](const Ward& w) { return w.timer <= 0.0f; }), wards_.end());
     toasts_.erase(std::remove_if(toasts_.begin(), toasts_.end(),
         [](const AchievementToast& t) { return t.timer <= 0.0f; }), toasts_.end());
+    banners_.erase(std::remove_if(banners_.begin(), banners_.end(),
+        [](const AnnouncerBanner& b) { return b.timer <= 0.0f; }), banners_.end());
     lightningArcs_.erase(std::remove_if(lightningArcs_.begin(), lightningArcs_.end(),
         [](const LightningArc& a) { return a.timer <= 0.0f; }), lightningArcs_.end());
 
@@ -307,6 +314,12 @@ void Game::spawnMinionWave() {
 
 void Game::updateChampion(Champion& c, float dt, const InputState* in) {
     c.cdBuyback = std::max(0.0f, c.cdBuyback - dt);
+    if (c.multiKillTimer > 0.0f) {
+        c.multiKillTimer = std::max(0.0f, c.multiKillTimer - dt);
+        if (c.multiKillTimer <= 0.0f) {
+            c.multiKillCount = 0;
+        }
+    }
     for (auto& slot : c.items) {
         slot.cooldown = std::max(0.0f, slot.cooldown - dt);
     }
@@ -1823,6 +1836,8 @@ void Game::applyDamageToChampion(Champion& target, float dmg, int attackerChampI
     if (target.hp <= 0.0f && target.alive) {
         target.alive = false;
         target.deaths++;
+        target.multiKillCount = 0;
+        target.multiKillTimer = 0.0f;
         target.respawnTimer = 6.0f + target.level * 1.2f;
         if (attackerTeam == Team::Blue) blueKills_++;
         else if (attackerTeam == Team::Red) redKills_++;
@@ -1844,6 +1859,24 @@ void Game::applyDamageToChampion(Champion& target, float dmg, int attackerChampI
             atk->kills++;
             atk->gold += 180;
             addPopup(target.pos, "+180g KILL!", 0xFBBF24FF);
+            if (atk->team != target.team) {
+                atk->multiKillCount = (atk->multiKillTimer > 0.0f) ? (atk->multiKillCount + 1) : 1;
+                atk->multiKillTimer = 10.0f;
+                if (atk->multiKillCount >= 2) {
+                    std::string headline = "DOUBLE KILL!";
+                    uint32_t bannerCol = 0x38BDF8FF;
+                    if (atk->multiKillCount == 3) {
+                        headline = "TRIPLE KILL!";
+                        bannerCol = 0xFB923CFF;
+                    } else if (atk->multiKillCount >= 4) {
+                        headline = "RAMPAGE!";
+                        bannerCol = 0xF43F5EFF;
+                    }
+                    addPopup(atk->pos, headline, bannerCol);
+                    std::string teamTag = (atk->team == Team::Blue) ? "BLUE TEAM" : "RED TEAM";
+                    banners_.push_back({headline, atk->name + " - " + teamTag, bannerCol, 3.2f, 3.2f});
+                }
+            }
             if (!firstBloodClaimed_) {
                 firstBloodClaimed_ = true;
                 if (atk->isPlayer) {
@@ -2296,9 +2329,58 @@ void Game::saveCareer() const {
     }
 }
 
+MvpSummary Game::computeMvp(Team winningTeam) const {
+    MvpSummary best;
+    if (champions_.empty()) return best;
+
+    const Champion* mvp = &champions_.front();
+    auto scoreOf = [winningTeam](const Champion& c) -> int {
+        return c.kills * 100 + c.assists * 50 - c.deaths * 40 + c.cs * 4 + c.gold / 50 +
+               (c.team == winningTeam ? 50 : 0);
+    };
+    int bestScore = scoreOf(*mvp);
+
+    for (size_t i = 1; i < champions_.size(); ++i) {
+        const Champion& c = champions_[i];
+        int s = scoreOf(c);
+        bool better = (s > bestScore);
+        if (s == bestScore) {
+            if (c.kills != mvp->kills) better = c.kills > mvp->kills;
+            else if (c.assists != mvp->assists) better = c.assists > mvp->assists;
+            else if (c.deaths != mvp->deaths) better = c.deaths < mvp->deaths;
+            else if (c.cs != mvp->cs) better = c.cs > mvp->cs;
+            else if ((c.team == winningTeam) != (mvp->team == winningTeam)) better = (c.team == winningTeam);
+            else better = c.isPlayer && !mvp->isPlayer;
+        }
+        if (better) {
+            mvp = &c;
+            bestScore = s;
+        }
+    }
+
+    best.championId = mvp->id;
+    best.team = mvp->team;
+    best.name = mvp->name;
+    best.kills = mvp->kills;
+    best.deaths = mvp->deaths;
+    best.assists = mvp->assists;
+    best.cs = mvp->cs;
+    best.gold = mvp->gold;
+    best.score = bestScore;
+    best.statLine = "MVP: " + mvp->name + " " +
+                    std::to_string(mvp->kills) + "/" +
+                    std::to_string(mvp->deaths) + "/" +
+                    std::to_string(mvp->assists) + " " +
+                    std::to_string(mvp->cs) + "CS " +
+                    std::to_string(mvp->gold) + "G";
+    return best;
+}
+
 void Game::recordMatchEnd(bool victory) {
     if (matchRecorded_) return;
     matchRecorded_ = true;
+
+    lastMatchMvp_ = computeMvp(victory ? Team::Blue : Team::Red);
 
     const Champion* p = player();
     int kills = p ? p->kills : 0;

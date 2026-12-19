@@ -741,6 +741,165 @@ void testNemesisRivalCrowningAndAvenge() {
     assert(player->gold >= goldBeforeAvenge + 180 + 225);
 }
 
+void testMultiKillBannersAndStreakWindow() {
+    ln::Game game;
+    game.startMatch(ln::ChampClass::Vanguard, ln::Lane::Mid);
+    ln::Champion* player = game.mutablePlayer();
+    assert(player != nullptr);
+
+    std::vector<ln::Champion*> enemies;
+    for (auto& c : game.mutableChampions()) {
+        if (c.team == ln::Team::Red) {
+            enemies.push_back(&c);
+        } else if (!c.isPlayer) {
+            c.pos = {300.0f, 3200.0f};
+        }
+    }
+    assert(enemies.size() == 4);
+
+    player->pos = {1800.0f, 1800.0f};
+    player->attackDamage = 500.0f;
+    player->aimDir = {1.0f, 0.0f};
+
+    auto killEnemy = [&](ln::Champion* e) {
+        e->alive = true;
+        e->hp = 30.0f;
+        e->pos = {1830.0f, 1800.0f};
+        e->stunTimer = 2.0f;
+        player->aaCooldown = 0.0f;
+        ln::InputState atk;
+        atk.attack = true;
+        game.update(0.02f, atk);
+        assert(!e->alive);
+    };
+
+    // 1st kill -> no multi-kill banner yet
+    killEnemy(enemies[0]);
+    assert(player->multiKillCount == 1);
+    assert(player->multiKillTimer > 9.0f);
+    assert(game.banners().empty());
+
+    // 2nd kill -> DOUBLE KILL!
+    killEnemy(enemies[1]);
+    assert(player->multiKillCount == 2);
+    assert(!game.banners().empty());
+    assert(game.banners().back().headline == "DOUBLE KILL!");
+
+    // 3rd kill -> TRIPLE KILL!
+    killEnemy(enemies[2]);
+    assert(player->multiKillCount == 3);
+    assert(game.banners().back().headline == "TRIPLE KILL!");
+
+    // 4th kill -> RAMPAGE!
+    killEnemy(enemies[3]);
+    assert(player->multiKillCount == 4);
+    assert(game.banners().back().headline == "RAMPAGE!");
+
+    // Let banner timer (3.2s) and 10s multi-kill streak window expire
+    for (int i = 0; i < 220; ++i) {
+        game.update(0.05f, ln::InputState{});
+    }
+    assert(game.banners().empty());
+    assert(player->multiKillCount == 0);
+    assert(player->multiKillTimer == 0.0f);
+
+    // Next kill after window expires restarts streak at 1 without banner
+    killEnemy(enemies[0]);
+    assert(player->multiKillCount == 1);
+    assert(game.banners().empty());
+}
+
+void testEndOfMatchMvpStatLine() {
+    ln::Game game;
+    game.startMatch(ln::ChampClass::Ranger, ln::Lane::Bot);
+    ln::Champion* player = game.mutablePlayer();
+    assert(player != nullptr);
+
+    // Give an allied AI champion strong stats, but give player even higher K/D/A + CS
+    ln::Champion* ally = nullptr;
+    for (auto& c : game.mutableChampions()) {
+        if (c.team == ln::Team::Blue && !c.isPlayer && !ally) {
+            ally = &c;
+            ally->kills = 3;
+            ally->deaths = 2;
+            ally->assists = 2;
+            ally->cs = 15;
+        } else if (c.team == ln::Team::Red) {
+            c.pos = {400.0f, 3200.0f};
+        }
+    }
+    assert(ally != nullptr);
+
+    player->kills = 8;
+    player->deaths = 1;
+    player->assists = 4;
+    player->cs = 42;
+    player->gold = 1850;
+
+    // Destroy Red Nexus to trigger Victory and MVP calculation
+    for (const auto& t : game.towers()) {
+        if (t.team == ln::Team::Red && t.tier == 4) {
+            player->pos = {t.pos.x - 60.0f, t.pos.y};
+            player->attackDamage = 10000.0f;
+            player->aaCooldown = 0.0f;
+            break;
+        }
+    }
+    ln::InputState atk;
+    atk.attack = true;
+    atk.aim = {1.0f, 0.0f};
+    atk.hasAim = true;
+    game.update(0.05f, atk);
+    for (int i = 0; i < 20 && game.phase() == ln::GamePhase::Playing; ++i) {
+        game.update(0.05f, ln::InputState{});
+    }
+    assert(game.phase() == ln::GamePhase::Victory);
+
+    const ln::MvpSummary& mvp = game.lastMatchMvp();
+    assert(mvp.championId == player->id);
+    assert(mvp.name == player->name);
+    assert(mvp.kills == 8 && mvp.deaths == 1 && mvp.assists == 4);
+    assert(mvp.cs == 42);
+    assert(mvp.statLine.find("MVP: " + player->name) == 0);
+    assert(mvp.statLine.find("8/1/4") != std::string::npos);
+    assert(mvp.statLine.find("42CS") != std::string::npos);
+    assert(mvp.statLine.find("G") != std::string::npos);
+
+    // Also verify Defeat selects highest-impact champion (e.g. a dominant Red enemy)
+    ln::Game defeatGame;
+    defeatGame.startMatch(ln::ChampClass::Vanguard, ln::Lane::Mid);
+    ln::Champion* redCarry = nullptr;
+    for (auto& c : defeatGame.mutableChampions()) {
+        if (c.team == ln::Team::Red && !redCarry) {
+            redCarry = &c;
+            redCarry->kills = 11;
+            redCarry->deaths = 0;
+            redCarry->assists = 5;
+            redCarry->cs = 60;
+            redCarry->gold = 3200;
+        } else if (c.team == ln::Team::Blue) {
+            c.pos = {3200.0f, 400.0f};
+        }
+    }
+    assert(redCarry != nullptr);
+    for (const auto& t : defeatGame.towers()) {
+        if (t.team == ln::Team::Blue && t.tier == 4) {
+            redCarry->pos = {t.pos.x + 60.0f, t.pos.y};
+            redCarry->maxHp = 5000.0f;
+            redCarry->hp = 5000.0f;
+            redCarry->attackDamage = 10000.0f;
+            redCarry->aaCooldown = 0.0f;
+            break;
+        }
+    }
+    for (int i = 0; i < 40 && defeatGame.phase() == ln::GamePhase::Playing; ++i) {
+        defeatGame.update(0.05f, ln::InputState{});
+    }
+    assert(defeatGame.phase() == ln::GamePhase::Defeat);
+    assert(defeatGame.lastMatchMvp().championId == redCarry->id);
+    assert(defeatGame.lastMatchMvp().statLine.find("11/0/5") != std::string::npos);
+}
+
 } // namespace
 
 int main() {
@@ -756,5 +915,7 @@ int main() {
     testMatchScoreboardToggleAndData();
     testHadesBoonsDraftAndEffects();
     testNemesisRivalCrowningAndAvenge();
+    testMultiKillBannersAndStreakWindow();
+    testEndOfMatchMvpStatLine();
     return 0;
 }
