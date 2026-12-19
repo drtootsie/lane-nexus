@@ -40,6 +40,7 @@ void Game::startMatch(ChampClass playerClass, Lane playerLane) {
     popups_.clear();
     runes_.clear();
     wards_.clear();
+    lightningArcs_.clear();
     map_.createInitialTowers(towers_);
     map_.createInitialJungle(jungle_);
 
@@ -231,6 +232,9 @@ void Game::update(float dt, const InputState& input) {
     for (auto& toast : toasts_) {
         toast.timer -= dt;
     }
+    for (auto& arc : lightningArcs_) {
+        arc.timer -= dt;
+    }
 
     // Cleanup dead minions & expired projectiles/zones/popups
     minions_.erase(std::remove_if(minions_.begin(), minions_.end(),
@@ -245,6 +249,8 @@ void Game::update(float dt, const InputState& input) {
         [](const Ward& w) { return w.timer <= 0.0f; }), wards_.end());
     toasts_.erase(std::remove_if(toasts_.begin(), toasts_.end(),
         [](const AchievementToast& t) { return t.timer <= 0.0f; }), toasts_.end());
+    lightningArcs_.erase(std::remove_if(lightningArcs_.begin(), lightningArcs_.end(),
+        [](const LightningArc& a) { return a.timer <= 0.0f; }), lightningArcs_.end());
 
     // Check Nexus win/loss
     for (const auto& t : towers_) {
@@ -329,7 +335,8 @@ void Game::updateChampion(Champion& c, float dt, const InputState* in) {
     }
 
     // Cooldowns, buffs & regen
-    float cdrMult = (c.blueBuffTimer > 0.0f) ? 1.35f : 1.0f;
+    float cdrMult = (c.blueBuffTimer > 0.0f ? 1.35f : 1.0f) +
+                    0.20f * static_cast<float>(c.boonRanks[static_cast<size_t>(BoonId::CooldownDash)]);
     c.aaCooldown = std::max(0.0f, c.aaCooldown - dt);
     c.cdQ = std::max(0.0f, c.cdQ - dt * cdrMult);
     c.cdW = std::max(0.0f, c.cdW - dt * cdrMult);
@@ -377,17 +384,17 @@ void Game::updateChampion(Champion& c, float dt, const InputState* in) {
             float spinDmg = 34.0f + c.attackDamage * 0.45f;
             for (auto& m : minions_) {
                 if (m.alive && m.team != c.team && dist(c.pos, m.pos) < 125.0f) {
-                    applyDamageToMinion(m, spinDmg, c.id);
+                    applyDamageToMinion(m, spinDmg, c.id, true);
                 }
             }
             for (auto& e : champions_) {
                 if (e.alive && e.team != c.team && dist(c.pos, e.pos) < 125.0f) {
-                    applyDamageToChampion(e, spinDmg, c.id, c.team);
+                    applyDamageToChampion(e, spinDmg, c.id, c.team, true);
                 }
             }
             for (auto& j : jungle_) {
                 if (j.alive && dist(c.pos, j.pos) < 125.0f) {
-                    applyDamageToJungle(j, spinDmg, c.id);
+                    applyDamageToJungle(j, spinDmg, c.id, true);
                 }
             }
         }
@@ -397,6 +404,25 @@ void Game::updateChampion(Champion& c, float dt, const InputState* in) {
 
     bool suppressAttack = false;
     bool suppressE = false;
+
+    // Hades-Style Level-Up Boon Draft (1-of-3 gamepad augment modal)
+    if (c.boonDraftOpen) {
+        if (in->boonCycle != 0) {
+            c.boonCursor = (c.boonCursor + in->boonCycle + 3) % 3;
+        }
+        if (in->boonConfirm) {
+            applyBoonChoice(c, static_cast<BoonId>(c.boonCursor));
+            c.pendingBoonDrafts = std::max(0, c.pendingBoonDrafts - 1);
+            if (c.pendingBoonDrafts == 0) {
+                c.boonDraftOpen = false;
+            } else {
+                c.boonCursor = 0;
+            }
+        }
+        if (in->attack) {
+            suppressAttack = true;
+        }
+    }
 
     // Town Portal Scroll (TP) target selection & channel
     if (c.tpSelecting) {
@@ -707,11 +733,17 @@ void Game::performAutoAttack(Champion& c) {
         c.archetype == ChampClass::Titan) {
         // Melee cleave in front arc
         bool hitAny = false;
+        Vec2 hitPos = c.pos;
+        int hitId = -1;
+        bool chainEligible = false;
         for (auto& e : champions_) {
             if (e.alive && e.team != c.team && dist(c.pos, e.pos) <= c.attackRange + e.radius) {
                 applyDamageToChampion(e, aaDmg, c.id, c.team);
                 if (ls > 0.0f) c.hp = std::min(c.maxHp, c.hp + aaDmg * ls);
                 hitAny = true;
+                hitPos = e.pos;
+                hitId = e.id;
+                chainEligible = true;
                 break;
             }
         }
@@ -721,6 +753,9 @@ void Game::performAutoAttack(Champion& c) {
                     applyDamageToMinion(m, aaDmg, c.id);
                     if (ls > 0.0f) c.hp = std::min(c.maxHp, c.hp + aaDmg * ls);
                     hitAny = true;
+                    hitPos = m.pos;
+                    hitId = m.id;
+                    chainEligible = true;
                     break;
                 }
             }
@@ -751,9 +786,15 @@ void Game::performAutoAttack(Champion& c) {
                     applyDamageToJungle(j, aaDmg, c.id);
                     if (ls > 0.0f) c.hp = std::min(c.maxHp, c.hp + aaDmg * ls);
                     hitAny = true;
+                    hitPos = j.pos;
+                    hitId = j.id;
+                    chainEligible = true;
                     break;
                 }
             }
+        }
+        if (chainEligible) {
+            triggerChainLightning(c, hitPos, hitId, aaDmg);
         }
         if (hitAny && isCrit) {
             addPopup(c.pos, "CRIT!", 0xFB923CFF);
@@ -807,14 +848,15 @@ void Game::castQ(Champion& c) {
         float dmg = 85.0f + c.attackDamage * 0.9f;
         for (auto& e : champions_) {
             if (e.alive && e.team != c.team && dist(c.pos, e.pos) < 95.0f) {
-                applyDamageToChampion(e, dmg, c.id, c.team);
+                applyDamageToChampion(e, dmg, c.id, c.team, true);
             }
         }
         for (auto& m : minions_) {
             if (m.alive && m.team != c.team && dist(c.pos, m.pos) < 95.0f) {
-                applyDamageToMinion(m, dmg, c.id);
+                applyDamageToMinion(m, dmg, c.id, true);
             }
         }
+        triggerCooldownDash(c);
         addPopup(c.pos, "STRIKE!", 0xFBBF24FF);
     } else if (c.archetype == ChampClass::Arcanist) {
         // Arcane Binding Orb (stuns 1.0s)
@@ -908,6 +950,7 @@ void Game::castW(Champion& c) {
         // Ranger Blink Step
         c.pos += c.aimDir * 175.0f;
         c.pos = map_.resolveWallCollision(c.pos, c.radius);
+        triggerCooldownDash(c);
         addPopup(c.pos, "BLINK!", 0x34D399FF);
     } else if (c.archetype == ChampClass::Shadow) {
         // Shadow Step dash + stealth shield
@@ -915,6 +958,7 @@ void Game::castW(Champion& c) {
         c.pos = map_.resolveWallCollision(c.pos, c.radius);
         c.shield = 110.0f + c.level * 12.0f;
         c.shieldTimer = 2.0f;
+        triggerCooldownDash(c);
         addPopup(c.pos, "SHADOW!", 0xF87171FF);
     } else if (c.archetype == ChampClass::Titan) {
         c.shield = 230.0f + c.level * 24.0f;
@@ -1024,6 +1068,7 @@ void Game::castR(Champion& c) {
         z.dps = (210.0f + c.attackDamage * 1.5f) * 2.2f;
         z.color = 0xEF4444FF;
         zones_.push_back(z);
+        triggerCooldownDash(c);
         addPopup(c.pos, "DEATH MARK!", 0xF87171FF);
     } else if (c.archetype == ChampClass::Titan) {
         // Unstoppable Force charge + AoE stun
@@ -1033,7 +1078,7 @@ void Game::castR(Champion& c) {
         for (auto& e : champions_) {
             if (e.alive && e.team != c.team && dist(c.pos, e.pos) < 155.0f) {
                 float effectiveDmg = (e.bkbTimer > 0.0f) ? (dmg * 0.4f) : dmg;
-                applyDamageToChampion(e, effectiveDmg, c.id, c.team);
+                applyDamageToChampion(e, effectiveDmg, c.id, c.team, true);
                 if (e.bkbTimer <= 0.0f) {
                     e.stunTimer = std::max(e.stunTimer, 1.4f);
                 } else {
@@ -1041,6 +1086,7 @@ void Game::castR(Champion& c) {
                 }
             }
         }
+        triggerCooldownDash(c);
         addPopup(c.pos, "UNSTOPPABLE!", 0xF59E0BFF);
     } else if (c.archetype == ChampClass::Frost) {
         // Enchanted Crystal Arrow (long range + 1.6s stun)
@@ -1078,7 +1124,9 @@ void Game::castR(Champion& c) {
 }
 
 void Game::castFlash(Champion& c) {
-    c.cdFlash = c.maxCdFlash;
+    int dashRank = c.boonRanks[static_cast<size_t>(BoonId::CooldownDash)];
+    float flashCdMult = std::max(0.4f, 1.0f - 0.25f * static_cast<float>(dashRank));
+    c.cdFlash = c.maxCdFlash * flashCdMult;
     c.recallTimer = 0.0f;
     Vec2 dir = c.aimDir.lenSq() > 0.001f ? c.aimDir.normalized() : Vec2{1.0f, 0.0f};
     // Step blink in 4 increments so walls cannot be skipped over cleanly into dead space
@@ -1096,6 +1144,7 @@ void Game::castFlash(Champion& c) {
     z.dps = 0.0f;
     z.color = 0xFACC15FF;
     zones_.push_back(z);
+    triggerCooldownDash(c);
     addPopup(c.pos, "FLASH!", 0xFACC15FF);
 }
 
@@ -1258,6 +1307,30 @@ int Game::critChancePct(const Champion& c) {
     return std::min(75, count * 25);
 }
 
+float Game::spellVampRatio(const Champion& c) {
+    int r = c.boonRanks[static_cast<size_t>(BoonId::VampiricAbilities)];
+    if (r <= 0) return 0.0f;
+    return 0.25f + 0.10f * static_cast<float>(r - 1);
+}
+
+std::string Game::boonName(BoonId id) {
+    switch (id) {
+        case BoonId::ChainLightningAA: return "CHAIN LIGHTNING AA";
+        case BoonId::VampiricAbilities: return "VAMPIRIC ABILITIES";
+        case BoonId::CooldownDash: return "COOLDOWN DASH";
+    }
+    return "BOON";
+}
+
+std::string Game::boonDesc(BoonId id) {
+    switch (id) {
+        case BoonId::ChainLightningAA: return "AA ARCS TO 2 ENEMIES FOR 45 PCT DMG";
+        case BoonId::VampiricAbilities: return "HEAL 25 PCT OF ABILITY DAMAGE DEALT";
+        case BoonId::CooldownDash: return "DASH SHAVES 1.5S CD + FASTER FLASH";
+    }
+    return "";
+}
+
 void Game::tryBuyShopCursor(Champion& c) {
     int idx = (c.shopCursor % 8 + 8) % 8;
     if (idx < 3) {
@@ -1335,6 +1408,7 @@ void Game::useActiveItem(Champion& c, int activeIndex) {
         c.recallTimer = 0.0f;
         if (c.tpTimer > 0.0f) c.tpTimer = 0.0f;
         c.pos = map_.resolveWallCollision(c.pos + c.aimDir.normalized() * 340.0f, c.radius);
+        triggerCooldownDash(c);
         addPopup(c.pos, "BLINK!", 0x38BDF8FF);
     } else if (targetSlot->id == ItemId::Bkb) {
         targetSlot->cooldown = targetSlot->maxCooldown;
@@ -1574,11 +1648,12 @@ void Game::updateProjectiles(float dt) {
                 if (!p.isAutoAttack && c.bkbTimer > 0.0f) {
                     dmg *= 0.4f;
                 }
-                applyDamageToChampion(c, dmg, p.ownerId, p.team);
+                applyDamageToChampion(c, dmg, p.ownerId, p.team, !p.isAutoAttack);
                 if (p.isAutoAttack) {
                     if (auto* atk = findChampById(p.ownerId)) {
                         float ls = lifestealRatio(*atk);
                         if (ls > 0.0f) atk->hp = std::min(atk->maxHp, atk->hp + dmg * ls);
+                        triggerChainLightning(*atk, c.pos, c.id, dmg);
                     }
                 } else if (c.bkbTimer > 0.0f) {
                     if (p.stunDuration > 0.0f || p.slowDuration > 0.0f) {
@@ -1606,11 +1681,12 @@ void Game::updateProjectiles(float dt) {
             if (!isEnemy && !isDeniableAlly) continue;
             if (dist(p.pos, m.pos) <= p.radius + m.radius) {
                 p.hitIds.push_back(m.id);
-                applyDamageToMinion(m, p.damage, p.ownerId);
+                applyDamageToMinion(m, p.damage, p.ownerId, !p.isAutoAttack);
                 if (p.isAutoAttack && isEnemy) {
                     if (auto* atk = findChampById(p.ownerId)) {
                         float ls = lifestealRatio(*atk);
                         if (ls > 0.0f) atk->hp = std::min(atk->maxHp, atk->hp + p.damage * ls);
+                        triggerChainLightning(*atk, m.pos, m.id, p.damage);
                     }
                 }
                 if (!p.piercing) { p.life = 0.0f; break; }
@@ -1632,11 +1708,12 @@ void Game::updateProjectiles(float dt) {
             if (!j.alive || alreadyHit(j.id)) continue;
             if (dist(p.pos, j.pos) <= p.radius + j.radius) {
                 p.hitIds.push_back(j.id);
-                applyDamageToJungle(j, p.damage, p.ownerId);
+                applyDamageToJungle(j, p.damage, p.ownerId, !p.isAutoAttack);
                 if (p.isAutoAttack) {
                     if (auto* atk = findChampById(p.ownerId)) {
                         float ls = lifestealRatio(*atk);
                         if (ls > 0.0f) atk->hp = std::min(atk->maxHp, atk->hp + p.damage * ls);
+                        triggerChainLightning(*atk, j.pos, j.id, p.damage);
                     }
                 }
                 if (!p.piercing) { p.life = 0.0f; break; }
@@ -1655,12 +1732,12 @@ void Game::updateZones(float dt) {
             for (auto& c : champions_) {
                 if (c.alive && c.team != z.team && dist(z.pos, c.pos) <= z.radius) {
                     float effectiveDmg = (c.bkbTimer > 0.0f) ? (dmg * 0.4f) : dmg;
-                    applyDamageToChampion(c, effectiveDmg, z.ownerId, z.team);
+                    applyDamageToChampion(c, effectiveDmg, z.ownerId, z.team, true);
                 }
             }
             for (auto& m : minions_) {
                 if (m.alive && m.team != z.team && dist(z.pos, m.pos) <= z.radius) {
-                    applyDamageToMinion(m, dmg, z.ownerId);
+                    applyDamageToMinion(m, dmg, z.ownerId, true);
                 }
             }
         }
@@ -1712,10 +1789,16 @@ void Game::updatePopups(float dt) {
     }
 }
 
-void Game::applyDamageToChampion(Champion& target, float dmg, int attackerChampId, Team attackerTeam) {
+void Game::applyDamageToChampion(Champion& target, float dmg, int attackerChampId, Team attackerTeam, bool isAbility) {
     if (attackerChampId > 0) {
         if (auto* atk = findChampById(attackerChampId)) {
             atk->lastHitEnemyChampTime = matchTime_;
+            if (isAbility && atk->alive && attackerTeam != target.team) {
+                float sv = spellVampRatio(*atk);
+                if (sv > 0.0f) {
+                    atk->hp = std::min(atk->maxHp, atk->hp + dmg * sv);
+                }
+            }
         }
         if (attackerTeam != target.team) {
             bool updated = false;
@@ -1744,11 +1827,13 @@ void Game::applyDamageToChampion(Champion& target, float dmg, int attackerChampI
         if (attackerTeam == Team::Blue) blueKills_++;
         else if (attackerTeam == Team::Red) redKills_++;
 
+        bool playerAssisted = false;
         for (const auto& entry : target.recentAttackers) {
             if (entry.first != attackerChampId && (matchTime_ - entry.second) <= 10.0f) {
                 if (auto* assister = findChampById(entry.first)) {
                     if (assister->team != target.team) {
                         assister->assists++;
+                        if (assister->isPlayer) playerAssisted = true;
                     }
                 }
             }
@@ -1765,6 +1850,43 @@ void Game::applyDamageToChampion(Champion& target, float dmg, int attackerChampI
                     unlockAchievement("first_blood");
                 }
             }
+
+            // Shadow of War Nemesis Rival System
+            if (target.isPlayer && !atk->isPlayer && atk->team != target.team) {
+                if (!atk->isNemesis) {
+                    for (auto& other : champions_) {
+                        if (other.id != atk->id && other.isNemesis) {
+                            other.isNemesis = false;
+                            other.nemesisBounty = 0;
+                            other.nemesisKillsOnPlayer = 0;
+                        }
+                    }
+                }
+                atk->isNemesis = true;
+                atk->nemesisBounty = (atk->nemesisKillsOnPlayer == 0) ? 150 : (atk->nemesisBounty + 75);
+                atk->nemesisKillsOnPlayer++;
+                addPopup(atk->pos, "NEMESIS CROWNED! +" + std::to_string(atk->nemesisBounty) + "G", 0xF59E0BFF);
+                toasts_.push_back({"NEMESIS RIVAL", atk->name + " CROWNED +" + std::to_string(atk->nemesisBounty) + "G", 4.0f});
+            } else if (target.isNemesis && atk->team != target.team) {
+                int bounty = target.nemesisBounty;
+                if (atk->isPlayer) {
+                    atk->gold += bounty;
+                    addPopup(target.pos, "NEMESIS AVENGED! +" + std::to_string(bounty) + "G", 0xFACC15FF);
+                    toasts_.push_back({"NEMESIS AVENGED", "CLAIMED +" + std::to_string(bounty) + "G BOUNTY", 4.0f});
+                } else if (playerAssisted) {
+                    if (Champion* p = mutablePlayer()) {
+                        p->gold += bounty;
+                    }
+                    addPopup(target.pos, "NEMESIS AVENGED! +" + std::to_string(bounty) + "G", 0xFACC15FF);
+                    toasts_.push_back({"NEMESIS AVENGED", "CLAIMED +" + std::to_string(bounty) + "G BOUNTY", 4.0f});
+                } else {
+                    atk->gold += bounty;
+                    addPopup(target.pos, "NEMESIS SLAIN! +" + std::to_string(bounty) + "G", 0xFACC15FF);
+                }
+                target.isNemesis = false;
+                target.nemesisBounty = 0;
+                target.nemesisKillsOnPlayer = 0;
+            }
         } else if (!firstBloodClaimed_) {
             firstBloodClaimed_ = true;
         }
@@ -1772,8 +1894,18 @@ void Game::applyDamageToChampion(Champion& target, float dmg, int attackerChampI
     }
 }
 
-void Game::applyDamageToMinion(Minion& m, float dmg, int attackerChampId) {
+void Game::applyDamageToMinion(Minion& m, float dmg, int attackerChampId, bool isAbility) {
     if (m.baronEmpowered) dmg *= 0.7f;
+    if (isAbility && attackerChampId > 0) {
+        if (auto* atk = findChampById(attackerChampId)) {
+            if (atk->alive && atk->team != m.team) {
+                float sv = spellVampRatio(*atk);
+                if (sv > 0.0f) {
+                    atk->hp = std::min(atk->maxHp, atk->hp + dmg * sv);
+                }
+            }
+        }
+    }
     m.hp -= dmg;
     if (m.hp <= 0.0f && m.alive) {
         m.alive = false;
@@ -1822,7 +1954,17 @@ void Game::applyDamageToTower(Tower& t, float dmg, int attackerChampId) {
     }
 }
 
-void Game::applyDamageToJungle(JungleCamp& j, float dmg, int attackerChampId) {
+void Game::applyDamageToJungle(JungleCamp& j, float dmg, int attackerChampId, bool isAbility) {
+    if (isAbility && attackerChampId > 0) {
+        if (auto* atk = findChampById(attackerChampId)) {
+            if (atk->alive) {
+                float sv = spellVampRatio(*atk);
+                if (sv > 0.0f) {
+                    atk->hp = std::min(atk->maxHp, atk->hp + dmg * sv);
+                }
+            }
+        }
+    }
     j.hp -= dmg;
     if (j.hp <= 0.0f && j.alive) {
         j.alive = false;
@@ -1937,7 +2079,20 @@ void Game::awardXpNear(Vec2 pos, Team team, float amount) {
                 c.hp += 65.0f;
                 c.attackDamage += 6.0f;
                 c.abilityPower += 5.0f;
-                if (c.isPlayer) addPopup(c.pos, "LEVEL UP!", 0x38BDF8FF);
+                if (c.isPlayer) {
+                    addPopup(c.pos, "LEVEL UP!", 0x38BDF8FF);
+                    if (c.level == 6 || c.level == 11 || c.level == 16) {
+                        c.pendingBoonDrafts++;
+                        if (!c.boonDraftOpen) {
+                            c.boonDraftOpen = true;
+                            c.boonCursor = 0;
+                            c.shopOpen = false;
+                            c.tpSelecting = false;
+                            scoreboardOpen_ = false;
+                        }
+                        addPopup(c.pos, "BOON DRAFT READY!", 0xFACC15FF);
+                    }
+                }
             }
         }
     }
@@ -1947,6 +2102,60 @@ void Game::addPopup(Vec2 pos, const std::string& text, uint32_t color) {
     if (popups_.size() < 40) {
         popups_.push_back({pos, text, 0.95f, color});
     }
+}
+
+void Game::triggerChainLightning(Champion& caster, Vec2 impactPos, int primaryTargetId, float aaDmg) {
+    int rank = caster.boonRanks[static_cast<size_t>(BoonId::ChainLightningAA)];
+    if (rank <= 0) return;
+
+    float arcDmg = aaDmg * (0.45f + 0.20f * static_cast<float>(rank - 1));
+    constexpr float ARC_RANGE = 240.0f;
+    int bouncesLeft = 2;
+
+    for (auto& e : champions_) {
+        if (bouncesLeft <= 0) break;
+        if (e.alive && e.team != caster.team && e.id != primaryTargetId &&
+            dist(impactPos, e.pos) <= ARC_RANGE) {
+            applyDamageToChampion(e, arcDmg, caster.id, caster.team);
+            lightningArcs_.push_back({impactPos, e.pos, 0.22f});
+            bouncesLeft--;
+        }
+    }
+    for (auto& m : minions_) {
+        if (bouncesLeft <= 0) break;
+        if (m.alive && m.team != caster.team && m.id != primaryTargetId &&
+            dist(impactPos, m.pos) <= ARC_RANGE) {
+            applyDamageToMinion(m, arcDmg, caster.id);
+            lightningArcs_.push_back({impactPos, m.pos, 0.22f});
+            bouncesLeft--;
+        }
+    }
+    for (auto& j : jungle_) {
+        if (bouncesLeft <= 0) break;
+        if (j.alive && j.id != primaryTargetId && dist(impactPos, j.pos) <= ARC_RANGE) {
+            applyDamageToJungle(j, arcDmg, caster.id);
+            lightningArcs_.push_back({impactPos, j.pos, 0.22f});
+            bouncesLeft--;
+        }
+    }
+}
+
+void Game::triggerCooldownDash(Champion& caster) {
+    int rank = caster.boonRanks[static_cast<size_t>(BoonId::CooldownDash)];
+    if (rank <= 0) return;
+
+    float shave = 1.5f * static_cast<float>(rank);
+    caster.cdQ = std::max(0.0f, caster.cdQ - shave);
+    caster.cdW = std::max(0.0f, caster.cdW - shave);
+    caster.cdE = std::max(0.0f, caster.cdE - shave);
+    caster.cdR = std::max(0.0f, caster.cdR - shave);
+}
+
+void Game::applyBoonChoice(Champion& c, BoonId id) {
+    size_t idx = static_cast<size_t>(id) % 3;
+    c.boonRanks[idx]++;
+    addPopup(c.pos, boonName(id) + "!", 0xFACC15FF);
+    toasts_.push_back({"BOON SELECTED", boonName(id) + " R" + std::to_string(c.boonRanks[idx]), 3.5f});
 }
 
 Champion* Game::findChampById(int id) {

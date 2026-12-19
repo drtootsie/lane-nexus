@@ -536,6 +536,211 @@ void testMatchScoreboardToggleAndData() {
     }
 }
 
+void testHadesBoonsDraftAndEffects() {
+    ln::Game game;
+    game.startMatch(ln::ChampClass::Vanguard, ln::Lane::Mid);
+    ln::Champion* player = game.mutablePlayer();
+    assert(player != nullptr);
+
+    // Move AI champions out of the way
+    for (auto& c : game.mutableChampions()) {
+        if (!c.isPlayer) c.pos = {300.0f, 3200.0f};
+    }
+
+    // 1. Level up to 6 via minion kills near player -> triggers Boon Draft #1
+    player->pos = {1800.0f, 1800.0f};
+    player->level = 5;
+    player->xp = player->xpToNext - 10.0f;
+    ln::Minion mLvl;
+    mLvl.id = 9501;
+    mLvl.team = ln::Team::Red;
+    mLvl.lane = ln::Lane::Mid;
+    mLvl.pos = {1830.0f, 1800.0f};
+    mLvl.hp = 10.0f;
+    mLvl.maxHp = 260.0f;
+    game.mutableMinions().push_back(mLvl);
+
+    ln::InputState atk;
+    atk.attack = true;
+    game.update(0.02f, atk);
+    assert(player->level == 6);
+    assert(player->boonDraftOpen);
+    assert(player->pendingBoonDrafts == 1);
+    assert(player->boonCursor == 0);
+
+    // Cycle cursor and wrap back to 0 (ChainLightningAA), then confirm
+    ln::InputState nextBoon;
+    nextBoon.boonCycle = 1;
+    game.update(0.02f, nextBoon);
+    assert(player->boonCursor == 1);
+    game.update(0.02f, nextBoon);
+    assert(player->boonCursor == 2);
+    game.update(0.02f, nextBoon);
+    assert(player->boonCursor == 0);
+
+    ln::InputState pick;
+    pick.boonConfirm = true;
+    game.update(0.02f, pick);
+    assert(!player->boonDraftOpen);
+    assert(player->pendingBoonDrafts == 0);
+    assert(player->boonRanks[static_cast<size_t>(ln::BoonId::ChainLightningAA)] == 1);
+
+    // Verify Chain Lightning AA arcs to 2 nearby enemy minions
+    ln::Minion primary;
+    primary.id = 9510;
+    primary.team = ln::Team::Red;
+    primary.pos = {1835.0f, 1800.0f};
+    primary.hp = 260.0f;
+    primary.maxHp = 260.0f;
+    primary.attackCooldown = 2.0f;
+
+    ln::Minion arc1 = primary;
+    arc1.id = 9511;
+    arc1.pos = {1940.0f, 1800.0f};
+    ln::Minion arc2 = primary;
+    arc2.id = 9512;
+    arc2.pos = {1950.0f, 1860.0f};
+    game.mutableMinions().push_back(primary);
+    game.mutableMinions().push_back(arc1);
+    game.mutableMinions().push_back(arc2);
+
+    player->aaCooldown = 0.0f;
+    game.update(0.02f, atk);
+    int damagedArcs = 0;
+    for (const auto& m : game.minions()) {
+        if ((m.id == 9511 || m.id == 9512) && m.hp < 260.0f) {
+            damagedArcs++;
+        }
+    }
+    assert(damagedArcs == 2);
+
+    // 2. Level up to 11 -> triggers Boon Draft #2 -> pick VampiricAbilities (index 1)
+    game.mutableMinions().clear();
+    player->level = 10;
+    player->xp = player->xpToNext - 10.0f;
+    ln::Minion mLvl11 = mLvl;
+    mLvl11.id = 9520;
+    mLvl11.pos = {player->pos.x + 30.0f, player->pos.y};
+    game.mutableMinions().push_back(mLvl11);
+    player->aaCooldown = 0.0f;
+    game.update(0.02f, atk);
+    assert(player->level == 11);
+    assert(player->boonDraftOpen);
+
+    game.update(0.02f, nextBoon); // cursor -> 1
+    game.update(0.02f, pick);
+    assert(!player->boonDraftOpen);
+    assert(player->boonRanks[static_cast<size_t>(ln::BoonId::VampiricAbilities)] == 1);
+
+    // Verify Vampiric Abilities heals on Vanguard Q Dash Strike
+    player->hp = player->maxHp - 200.0f;
+    const float hpBeforeVamp = player->hp;
+    player->cdQ = 0.0f;
+    player->mana = 200.0f;
+    player->aimDir = {1.0f, 0.0f};
+    ln::Minion vampTarget = primary;
+    vampTarget.id = 9521;
+    vampTarget.pos = {player->pos.x + 145.0f, player->pos.y};
+    game.mutableMinions().push_back(vampTarget);
+    ln::InputState castQ;
+    castQ.q = true;
+    game.update(0.02f, castQ);
+    assert(player->hp > hpBeforeVamp);
+
+    // 3. Level up to 16 -> triggers Boon Draft #3 -> pick CooldownDash (index 2)
+    game.mutableMinions().clear();
+    player->level = 15;
+    player->xp = player->xpToNext - 10.0f;
+    ln::Minion mLvl16 = mLvl;
+    mLvl16.id = 9530;
+    mLvl16.pos = {player->pos.x + 30.0f, player->pos.y};
+    game.mutableMinions().push_back(mLvl16);
+    player->aaCooldown = 0.0f;
+    game.update(0.02f, atk);
+    assert(player->level == 16);
+    assert(player->boonDraftOpen);
+
+    game.update(0.02f, nextBoon); // 1
+    game.update(0.02f, nextBoon); // 2
+    game.update(0.02f, pick);
+    assert(!player->boonDraftOpen);
+    assert(player->boonRanks[static_cast<size_t>(ln::BoonId::CooldownDash)] == 1);
+
+    // Verify Cooldown Dash shaves 1.5s off active cooldowns and reduces Flash CD
+    player->cdQ = 4.0f;
+    player->cdW = 6.0f;
+    player->cdFlash = 0.0f;
+    ln::InputState flashIn;
+    flashIn.flash = true;
+    game.update(0.02f, flashIn);
+    assert(player->cdQ < 2.6f);
+    assert(player->cdW < 4.6f);
+    assert(player->cdFlash < player->maxCdFlash * 0.8f);
+}
+
+void testNemesisRivalCrowningAndAvenge() {
+    ln::Game game;
+    game.startMatch(ln::ChampClass::Vanguard, ln::Lane::Mid);
+    ln::Champion* player = game.mutablePlayer();
+    ln::Champion* enemy = nullptr;
+    for (auto& c : game.mutableChampions()) {
+        if (c.team == ln::Team::Red) {
+            enemy = &c;
+            break;
+        }
+    }
+    assert(player != nullptr && enemy != nullptr);
+
+    // Enemy kills player -> crowned Nemesis with +150G bounty
+    player->pos = {1800.0f, 1800.0f};
+    player->hp = 15.0f;
+    enemy->pos = {1840.0f, 1800.0f};
+    enemy->attackDamage = 120.0f;
+    enemy->aaCooldown = 0.0f;
+    enemy->mana = 200.0f;
+    for (int i = 0; i < 10 && player->alive; ++i) {
+        game.update(0.05f, ln::InputState{});
+    }
+    assert(!player->alive);
+    assert(enemy->isNemesis);
+    assert(enemy->nemesisBounty == 150);
+    assert(enemy->nemesisKillsOnPlayer == 1);
+
+    // Respawn player and let same Nemesis kill player again -> bounty escalates to 225G
+    player->alive = true;
+    player->hp = 10.0f;
+    player->pos = {1800.0f, 1800.0f};
+    enemy->pos = {1840.0f, 1800.0f};
+    enemy->aaCooldown = 0.0f;
+    for (int i = 0; i < 10 && player->alive; ++i) {
+        game.update(0.05f, ln::InputState{});
+    }
+    assert(!player->alive);
+    assert(enemy->isNemesis);
+    assert(enemy->nemesisBounty == 225);
+    assert(enemy->nemesisKillsOnPlayer == 2);
+
+    // Player revives and avenges Nemesis -> receives 180G kill + 225G bounty = +405G
+    player->alive = true;
+    player->hp = player->maxHp;
+    player->pos = {1800.0f, 1800.0f};
+    player->attackDamage = 500.0f;
+    player->aaCooldown = 0.0f;
+    enemy->pos = {1830.0f, 1800.0f};
+    enemy->hp = 40.0f;
+    enemy->stunTimer = 2.0f;
+    const int goldBeforeAvenge = player->gold;
+
+    ln::InputState atk;
+    atk.attack = true;
+    game.update(0.02f, atk);
+    assert(!enemy->alive);
+    assert(!enemy->isNemesis);
+    assert(enemy->nemesisBounty == 0);
+    assert(enemy->nemesisKillsOnPlayer == 0);
+    assert(player->gold >= goldBeforeAvenge + 180 + 225);
+}
+
 } // namespace
 
 int main() {
@@ -549,5 +754,7 @@ int main() {
     testSummonerLevelStarterPerks();
     testChampionMasteryPersistence();
     testMatchScoreboardToggleAndData();
+    testHadesBoonsDraftAndEffects();
+    testNemesisRivalCrowningAndAvenge();
     return 0;
 }

@@ -163,6 +163,10 @@ void Renderer::render(const Game& game, int winW, int winH) {
         renderScoreboard(game, winW, winH);
     }
 
+    if (const Champion* p = game.player(); p && p->boonDraftOpen && game.phase() == GamePhase::Playing) {
+        renderBoonDraft(game, winW, winH);
+    }
+
     if (game.phase() == GamePhase::Victory || game.phase() == GamePhase::Defeat) {
         renderEndBanner(game, winW, winH);
     }
@@ -438,6 +442,12 @@ void Renderer::renderWorld(const Game& game, int winW, int winH) {
             drawCircle(p.x, p.y, static_cast<int>(c.radius + 10));
             drawCircle(p.x, p.y, static_cast<int>(c.radius + 12));
         }
+        if (c.isNemesis) {
+            setColor(0xEF4444FF);
+            drawCircle(p.x, p.y, static_cast<int>(c.radius + 14));
+            setColor(0xFACC15FF);
+            drawCircle(p.x, p.y, static_cast<int>(c.radius + 16));
+        }
 
         setColor(col);
         fillCircle(p.x, p.y, static_cast<int>(c.radius));
@@ -455,6 +465,25 @@ void Renderer::renderWorld(const Game& game, int winW, int winH) {
         drawBar(p.x - 30, p.y - 40, 60, 7, c.hp / c.maxHp, c.team == Team::Blue ? 0x22C55EFF : 0xEF4444FF);
         drawBar(p.x - 30, p.y - 32, 60, 4, c.mana / c.maxMana, 0x38BDF8FF);
         drawText(p.x - 38, p.y - 54, "L" + std::to_string(c.level), 2, 0xF8FAFCFF);
+        if (c.isNemesis) {
+            // Draw golden crown above Nemesis
+            int cx = p.x;
+            int cy = p.y - 68;
+            setColor(0xFACC15FF);
+            SDL_Rect baseCrown{cx - 12, cy + 6, 24, 5};
+            SDL_RenderFillRect(sdl_, &baseCrown);
+            SDL_Rect p1{cx - 12, cy, 5, 7};
+            SDL_Rect p2{cx - 2, cy - 3, 5, 10};
+            SDL_Rect p3{cx + 7, cy, 5, 7};
+            SDL_RenderFillRect(sdl_, &p1);
+            SDL_RenderFillRect(sdl_, &p2);
+            SDL_RenderFillRect(sdl_, &p3);
+            setColor(0xEF4444FF);
+            SDL_Rect gem{cx - 1, cy + 7, 3, 3};
+            SDL_RenderFillRect(sdl_, &gem);
+            drawText(p.x - 42, p.y - 84,
+                     "NEMESIS +" + std::to_string(c.nemesisBounty) + "G", 1, 0xFACC15FF);
+        }
     }
 
     // Projectiles
@@ -462,6 +491,19 @@ void Renderer::renderWorld(const Game& game, int winW, int winH) {
         SDL_Point p = toScreen(pr.pos);
         setColor(pr.color);
         fillCircle(p.x, p.y, static_cast<int>(pr.radius));
+    }
+
+    // Chain Lightning Arcs
+    for (const auto& arc : game.lightningArcs()) {
+        SDL_Point a = toScreen(arc.from);
+        SDL_Point b = toScreen(arc.to);
+        SDL_Point mid{(a.x + b.x) / 2 + 8, (a.y + b.y) / 2 - 8};
+        setColor(0x38BDF8FF);
+        drawThickLine(a.x, a.y, mid.x, mid.y, 4);
+        drawThickLine(mid.x, mid.y, b.x, b.y, 4);
+        setColor(0xFACC15FF);
+        SDL_RenderDrawLine(sdl_, a.x, a.y, mid.x, mid.y);
+        SDL_RenderDrawLine(sdl_, mid.x, mid.y, b.x, b.y);
     }
 
     // Stealth Wards (Allied)
@@ -801,6 +843,10 @@ void Renderer::renderMinimap(const Game& game, int winW, int winH) {
         int y = my + static_cast<int>(c.pos.y * s);
         setColor(c.isPlayer ? 0xFACC15FF : (c.team == Team::Blue ? 0x38BDF8FF : 0xF87171FF));
         fillCircle(x, y, c.isPlayer ? 5 : 4);
+        if (c.isNemesis) {
+            setColor(0xFACC15FF);
+            drawCircle(x, y, 7);
+        }
     }
 }
 
@@ -851,6 +897,7 @@ void Renderer::renderScoreboard(const Game& game, int winW, int winH) {
 
             uint32_t rowCol = c.isPlayer ? 0xFACC15FF : (c.alive ? 0xE2E8F0FF : 0x94A3B8FF);
             std::string cname = c.name;
+            if (c.isNemesis) cname += " NEMESIS";
             if (!c.alive) cname += " DEAD";
             std::string role = c.isJungler ? "JG"
                 : (c.assignedLane == Lane::Top ? "TOP"
@@ -871,6 +918,59 @@ void Renderer::renderScoreboard(const Game& game, int winW, int winH) {
 
     drawTeamBlock(Team::Blue, sy + 84, "BLUE TEAM", 0x38BDF8FF);
     drawTeamBlock(Team::Red, sy + 246, "RED TEAM", 0xF87171FF);
+}
+
+void Renderer::renderBoonDraft(const Game& game, int winW, int winH) {
+    const Champion* p = game.player();
+    if (!p) return;
+
+    const int w = 780;
+    const int h = 250;
+    const int sx = (winW - w) / 2;
+    const int sy = (winH - h) / 2 - 24;
+
+    SDL_Rect bg{sx, sy, w, h};
+    setColor(0x0B1320F5);
+    SDL_RenderFillRect(sdl_, &bg);
+    setColor(0xFACC15FF);
+    SDL_RenderDrawRect(sdl_, &bg);
+
+    drawText(sx + 24, sy + 18,
+             "LEVEL " + std::to_string(p->level) + " BOON DRAFT", 3, 0xFACC15FF);
+    drawText(sx + w - 280, sy + 22, "DPAD L/R: SELECT  A: PICK", 2, 0x94A3B8FF);
+
+    const BoonId boons[3] = {
+        BoonId::ChainLightningAA,
+        BoonId::VampiricAbilities,
+        BoonId::CooldownDash
+    };
+    const uint32_t accents[3] = {0x38BDF8FF, 0xF87171FF, 0x4ADE80FF};
+    const char* shortDescs[3][2] = {
+        {"AA ARCS TO 2", "NEARBY ENEMIES 45 PCT"},
+        {"HEAL 25 PCT OF", "ABILITY DAMAGE DEALT"},
+        {"DASH SHAVES 1.5S CD", "+ FASTER FLASH"}
+    };
+
+    int cur = (p->boonCursor % 3 + 3) % 3;
+    for (int i = 0; i < 3; ++i) {
+        int cx = sx + 22 + i * 250;
+        int cy = sy + 64;
+        SDL_Rect card{cx, cy, 236, 152};
+        bool sel = (i == cur);
+        setColor(sel ? 0x1E3A8AE6 : 0x1E293BE6);
+        SDL_RenderFillRect(sdl_, &card);
+        setColor(sel ? 0xFACC15FF : accents[i]);
+        SDL_RenderDrawRect(sdl_, &card);
+
+        int rank = p->boonRanks[static_cast<size_t>(boons[i])];
+        drawText(cx + 12, cy + 14, Game::boonName(boons[i]), 2, accents[i]);
+        drawText(cx + 12, cy + 40, "RANK " + std::to_string(rank + 1), 2, 0xFACC15FF);
+        drawText(cx + 12, cy + 72, shortDescs[i][0], 2, 0xE2E8F0FF);
+        drawText(cx + 12, cy + 94, shortDescs[i][1], 2, 0xE2E8F0FF);
+        if (sel) {
+            drawText(cx + 12, cy + 126, "SELECTED", 2, 0xFACC15FF);
+        }
+    }
 }
 
 void Renderer::renderEndBanner(const Game& game, int winW, int winH) {
