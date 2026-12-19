@@ -416,6 +416,11 @@ void Renderer::renderWorld(const Game& game, int winW, int winH) {
             setColor(0xE2E8F0CC);
             drawCircle(p.x, p.y, static_cast<int>(c.radius + 6));
         }
+        if (c.bkbTimer > 0.0f) {
+            setColor(0xFACC15FF);
+            drawCircle(p.x, p.y, static_cast<int>(c.radius + 10));
+            drawCircle(p.x, p.y, static_cast<int>(c.radius + 12));
+        }
 
         setColor(col);
         fillCircle(p.x, p.y, static_cast<int>(c.radius));
@@ -519,7 +524,8 @@ void Renderer::renderHud(const Game& game, int winW, int winH) {
     if (p->redBuffTimer > 0.0f)  { drawText(bx, hy + 76, "RED", 2, 0xF87171FF); bx += 46; }
     if (p->drakeBuffTimer > 0.0f){ drawText(bx, hy + 76, "DRAKE", 2, 0xFBBF24FF); bx += 68; }
     if (p->heraldBuffTimer > 0.0f){ drawText(bx, hy + 76, "HERALD", 2, 0xC084FCFF); bx += 78; }
-    if (p->baronBuffTimer > 0.0f) { drawText(bx, hy + 76, "BARON", 2, 0xE879F9FF); }
+    if (p->baronBuffTimer > 0.0f) { drawText(bx, hy + 76, "BARON", 2, 0xE879F9FF); bx += 68; }
+    if (p->bkbTimer > 0.0f) { drawText(bx, hy + 76, "BKB", 2, 0xFACC15FF); }
     if (p->stealthed) { drawText(hx + 210, hy + 76, "STEALTH", 2, 0x4ADE80FF); }
 
     // Achievement Toast Popup
@@ -578,12 +584,51 @@ void Renderer::renderHud(const Game& game, int winW, int winH) {
         }
     }
 
+    // 6-Slot Inventory Bar (above left side of HUD)
+    int activeIdx = 0;
+    for (int i = 0; i < 6; ++i) {
+        int ix = hx + 16 + i * 42;
+        int iy = hy - 44;
+        SDL_Rect islot{ix, iy, 38, 38};
+        const ItemSlot& s = p->items[i];
+        bool empty = (s.id == ItemId::None);
+        uint32_t fillCol = 0x0F172AE6;
+        uint32_t edgeCol = 0x334155FF;
+        if (!empty) {
+            switch (s.id) {
+                case ItemId::Boots: fillCol = 0x0E7490FF; edgeCol = 0x38BDF8FF; break;
+                case ItemId::Lifesteal: fillCol = 0x7F1D1DFF; edgeCol = 0xF87171FF; break;
+                case ItemId::Crit: fillCol = 0x7C2D12FF; edgeCol = 0xFB923CFF; break;
+                case ItemId::BlinkDagger: fillCol = 0x1E3A8AFF; edgeCol = 0x60A5FAFF; break;
+                case ItemId::Bkb: fillCol = 0x713F12FF; edgeCol = 0xFACC15FF; break;
+                default: break;
+            }
+            if (s.cooldown > 0.0f) fillCol = 0x1E293BFF;
+        }
+        setColor(fillCol);
+        SDL_RenderFillRect(sdl_, &islot);
+        setColor(edgeCol);
+        SDL_RenderDrawRect(sdl_, &islot);
+        if (!empty) {
+            drawText(ix + 4, iy + 12, Game::itemShortName(s.id), 2, s.cooldown > 0.0f ? 0x64748BFF : 0xFFFFFFFF);
+            if (Game::isActiveItem(s.id)) {
+                if (activeIdx < 2) {
+                    drawText(ix + 2, iy + 2, activeIdx == 0 ? "1" : "2", 1, 0xFACC15FF);
+                }
+                activeIdx++;
+                if (s.cooldown > 0.0f) {
+                    drawText(ix + 6, iy + 25, std::to_string(static_cast<int>(std::ceil(s.cooldown))), 1, 0xFACC15FF);
+                }
+            }
+        }
+    }
+
     // TP target selector & channel bar
     if (p->tpSelecting) {
         const Tower* dest = game.findTowerById(p->tpTargetTowerId);
         std::string label = dest ? Game::towerLabel(*dest) : "NONE";
         int bx2 = winW / 2 - 260;
-        int by2 = hy - 44;
+        int by2 = hy - 90;
         SDL_Rect tbar{bx2, by2, 520, 34};
         setColor(0x0F172AF0);
         SDL_RenderFillRect(sdl_, &tbar);
@@ -594,7 +639,7 @@ void Renderer::renderHud(const Game& game, int winW, int winH) {
         const Tower* dest = game.findTowerById(p->tpTargetTowerId);
         std::string label = dest ? Game::towerLabel(*dest) : "TOWER";
         int bx2 = winW / 2 - 140;
-        int by2 = hy - 44;
+        int by2 = hy - 90;
         SDL_Rect tbar{bx2, by2, 280, 34};
         setColor(0x0F172AF0);
         SDL_RenderFillRect(sdl_, &tbar);
@@ -604,12 +649,64 @@ void Renderer::renderHud(const Game& game, int winW, int winH) {
         drawText(bx2 + 10, by2 + 4, "TP TO " + label + "...", 2, 0x38BDF8FF);
     }
 
-    // Shop quick-buy hint
-    drawText(hx + 295, hy + 74, "1:+AD  2:+AP  3:+HP  (200G)", 2, p->gold >= 200 ? 0xFACC15FF : 0x64748BFF);
+    // 6-Slot Shop Modal
+    if (p->shopOpen) {
+        int sx = winW / 2 - 260;
+        int sy = hy - 220;
+        SDL_Rect sbox{sx, sy, 520, 166};
+        setColor(0x0F172AF2);
+        SDL_RenderFillRect(sdl_, &sbox);
+        setColor(0xFACC15FF);
+        SDL_RenderDrawRect(sdl_, &sbox);
+        drawText(sx + 12, sy + 8, "6-SLOT SHOP  GOLD:" + std::to_string(p->gold) + "G  (DPAD:NAV A:BUY B:CLOSE)", 2, 0xFACC15FF);
+
+        const char* labels[8] = {"+16 AD", "+24 AP", "+150 HP", "BOOTS", "LIFESTL", "CRIT", "BLINK", "BKB"};
+        const int prices[8] = {200, 200, 200, 300, 400, 450, 500, 600};
+        const char* descs[8] = {
+            "+16 ATTACK DAMAGE & +12% ATTACK SPEED",
+            "+24 ABILITY POWER & +60 MAX MANA",
+            "+150 MAX HP & +2.5 HP/S REGEN",
+            "BOOTS: +45 MOVE SPEED (UNIQUE)",
+            "LIFESTEAL: +18 AD & +20% AA LIFESTEAL",
+            "CRIT EDGE: +22 AD & +25% CRIT (1.75X AA)",
+            "BLINK DAGGER: ACTIVE BLINK 340U (14S CD)",
+            "BKB: ACTIVE 5S SPELL IMMUNITY (35S CD)"
+        };
+
+        int cur = (p->shopCursor % 8 + 8) % 8;
+        for (int i = 0; i < 8; ++i) {
+            int colIdx = i % 4;
+            int rowIdx = i / 4;
+            int cx = sx + 14 + colIdx * 124;
+            int cy = sy + 32 + rowIdx * 48;
+            SDL_Rect card{cx, cy, 118, 42};
+            bool selected = (i == cur);
+            bool afford = (p->gold >= prices[i]);
+            setColor(selected ? 0x1E3A8AFF : 0x1E293BFF);
+            SDL_RenderFillRect(sdl_, &card);
+            setColor(selected ? 0xFACC15FF : 0x475569FF);
+            SDL_RenderDrawRect(sdl_, &card);
+            drawText(cx + 8, cy + 6, labels[i], 2, afford ? 0xFFFFFFFF : 0x94A3B8FF);
+            drawText(cx + 8, cy + 24, std::to_string(prices[i]) + "G", 1, afford ? 0xFACC15FF : 0x64748BFF);
+        }
+        drawText(sx + 14, sy + 136, descs[cur], 2, 0x38BDF8FF);
+    }
+
+    // Shop quick-buy & active items hint
+    drawText(hx + 295, hy + 74, "P/UP:SHOP  1-3:STAT  Z/L:ACT1  X/R:ACT2", 2, p->gold >= 200 ? 0xFACC15FF : 0x64748BFF);
 
     if (!p->alive) {
         drawText(winW / 2 - 110, winH / 2 - 20,
                  "RESPAWN IN " + std::to_string(static_cast<int>(std::ceil(p->respawnTimer))), 3, 0xF87171FF);
+        int bbCost = Game::buybackCost(p->level);
+        if (p->cdBuyback > 0.0f) {
+            drawText(winW / 2 - 110, winH / 2 + 16,
+                     "BUYBACK CD: " + std::to_string(static_cast<int>(std::ceil(p->cdBuyback))) + "S", 2, 0x94A3B8FF);
+        } else {
+            drawText(winW / 2 - 150, winH / 2 + 16,
+                     "A/SPACE: BUYBACK (" + std::to_string(bbCost) + "G)", 2,
+                     p->gold >= bbCost ? 0xFACC15FF : 0x64748BFF);
+        }
     }
 }
 

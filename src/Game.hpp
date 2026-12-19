@@ -47,6 +47,13 @@ public:
     std::vector<int> aliveAlliedTowerIds(Team team) const;
     const Tower* findTowerById(int id) const;
     static std::string towerLabel(const Tower& t);
+    static int buybackCost(int level);
+    static int itemCost(ItemId id);
+    static std::string itemShortName(ItemId id);
+    static std::string itemName(ItemId id);
+    static bool isActiveItem(ItemId id);
+    static float lifestealRatio(const Champion& c);
+    static int critChancePct(const Champion& c);
     float matchTime() const { return matchTime_; }
     int blueKills() const { return blueKills_; }
     int redKills() const { return redKills_; }
@@ -71,6 +78,10 @@ private:
     void castSummoner(Champion& c);
     void castWard(Champion& c);
     void tryBuyUpgrade(Champion& c, int slot);
+    void tryBuyShopCursor(Champion& c);
+    void tryBuyItem(Champion& c, ItemId id);
+    void useActiveItem(Champion& c, int activeIndex);
+    bool tryBuyback(Champion& c);
 
     void updateMinions(float dt);
     void updateTowers(float dt);

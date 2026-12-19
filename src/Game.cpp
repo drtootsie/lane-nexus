@@ -1,6 +1,7 @@
 #include "Game.hpp"
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 
 namespace ln {
@@ -270,7 +271,16 @@ void Game::spawnMinionWave() {
 }
 
 void Game::updateChampion(Champion& c, float dt, const InputState* in) {
+    c.cdBuyback = std::max(0.0f, c.cdBuyback - dt);
+    for (auto& slot : c.items) {
+        slot.cooldown = std::max(0.0f, slot.cooldown - dt);
+    }
+
     if (!c.alive) {
+        if (in && in->buyback) {
+            tryBuyback(c);
+            return;
+        }
         c.respawnTimer -= dt;
         if (c.respawnTimer <= 0.0f) {
             c.alive = true;
@@ -278,10 +288,13 @@ void Game::updateChampion(Champion& c, float dt, const InputState* in) {
             c.mana = c.maxMana;
             c.pos = (c.team == Team::Blue) ? map_.blueBase() : map_.redBase();
             c.stunTimer = 0.0f;
+            c.slowTimer = 0.0f;
+            c.bkbTimer = 0.0f;
             c.recallTimer = 0.0f;
             c.tpTimer = 0.0f;
             c.tpSelecting = false;
             c.tpTargetTowerId = -1;
+            c.shopOpen = false;
         }
         return;
     }
@@ -306,6 +319,7 @@ void Game::updateChampion(Champion& c, float dt, const InputState* in) {
     c.baronBuffTimer = std::max(0.0f, c.baronBuffTimer - dt);
     c.hasteTimer = std::max(0.0f, c.hasteTimer - dt);
     c.ddTimer = std::max(0.0f, c.ddTimer - dt);
+    c.bkbTimer = std::max(0.0f, c.bkbTimer - dt);
 
     float manaRegen = 6.5f + c.level * 0.6f + (c.blueBuffTimer > 0.0f ? 20.0f : 0.0f);
     c.mana = std::min(c.maxMana, c.mana + manaRegen * dt);
@@ -405,11 +419,34 @@ void Game::updateChampion(Champion& c, float dt, const InputState* in) {
         }
     }
 
-    // Shop buys (suppressed while cycling TP towers)
-    if (!c.tpSelecting) {
+    // 6-Slot Shop toggle & navigation
+    if (in->shopToggle) {
+        c.shopOpen = !c.shopOpen;
+        if (c.shopOpen) c.tpSelecting = false;
+    }
+    if (c.shopOpen) {
+        if (in->shopCycle != 0) {
+            c.shopCursor = (c.shopCursor + in->shopCycle + 8) % 8;
+        }
+        if (in->shopBuy) {
+            tryBuyShopCursor(c);
+        }
+        if (in->e) {
+            c.shopOpen = false;
+            suppressE = true;
+        }
+        if (in->attack) {
+            suppressAttack = true;
+        }
+    }
+
+    // Shop buys & active items (suppressed while cycling TP towers or browsing shop)
+    if (!c.tpSelecting && !c.shopOpen) {
         if (in->buy1) tryBuyUpgrade(c, 1);
         if (in->buy2) tryBuyUpgrade(c, 2);
         if (in->buy3) tryBuyUpgrade(c, 3);
+        if (in->useItem1) useActiveItem(c, 0);
+        if (in->useItem2) useActiveItem(c, 1);
     }
 
     // Movement cancels recall and TP channel
@@ -625,6 +662,12 @@ void Game::performAutoAttack(Champion& c) {
     float aaDmg = (c.attackDamage * (c.drakeBuffTimer > 0.0f ? 1.15f : 1.0f) +
                    (c.redBuffTimer > 0.0f ? 22.0f : 0.0f)) *
                   (c.ddTimer > 0.0f ? 1.85f : 1.0f);
+    int critPct = critChancePct(c);
+    bool isCrit = (critPct > 0) && ((std::rand() % 100) < critPct);
+    if (isCrit) {
+        aaDmg *= 1.75f;
+    }
+    float ls = lifestealRatio(c);
 
     if (c.archetype == ChampClass::Vanguard ||
         c.archetype == ChampClass::Shadow ||
@@ -633,7 +676,8 @@ void Game::performAutoAttack(Champion& c) {
         bool hitAny = false;
         for (auto& e : champions_) {
             if (e.alive && e.team != c.team && dist(c.pos, e.pos) <= c.attackRange + e.radius) {
-                applyDamageToChampion(e, c.attackDamage, c.id, c.team);
+                applyDamageToChampion(e, aaDmg, c.id, c.team);
+                if (ls > 0.0f) c.hp = std::min(c.maxHp, c.hp + aaDmg * ls);
                 hitAny = true;
                 break;
             }
@@ -641,7 +685,8 @@ void Game::performAutoAttack(Champion& c) {
         if (!hitAny) {
             for (auto& m : minions_) {
                 if (m.alive && m.team != c.team && dist(c.pos, m.pos) <= c.attackRange + m.radius) {
-                    applyDamageToMinion(m, c.attackDamage, c.id);
+                    applyDamageToMinion(m, aaDmg, c.id);
+                    if (ls > 0.0f) c.hp = std::min(c.maxHp, c.hp + aaDmg * ls);
                     hitAny = true;
                     break;
                 }
@@ -661,7 +706,7 @@ void Game::performAutoAttack(Champion& c) {
         if (!hitAny) {
             for (auto& t : towers_) {
                 if (t.alive && t.team != c.team && dist(c.pos, t.pos) <= c.attackRange + t.radius) {
-                    applyDamageToTower(t, c.attackDamage, c.id);
+                    applyDamageToTower(t, aaDmg, c.id);
                     hitAny = true;
                     break;
                 }
@@ -670,10 +715,15 @@ void Game::performAutoAttack(Champion& c) {
         if (!hitAny) {
             for (auto& j : jungle_) {
                 if (j.alive && dist(c.pos, j.pos) <= c.attackRange + j.radius) {
-                    applyDamageToJungle(j, c.attackDamage, c.id);
+                    applyDamageToJungle(j, aaDmg, c.id);
+                    if (ls > 0.0f) c.hp = std::min(c.maxHp, c.hp + aaDmg * ls);
+                    hitAny = true;
                     break;
                 }
             }
+        }
+        if (hitAny && isCrit) {
+            addPopup(c.pos, "CRIT!", 0xFB923CFF);
         }
     } else {
         // Ranged auto-attack projectile aimed along aimDir (with slight auto-assist)
@@ -703,7 +753,9 @@ void Game::performAutoAttack(Champion& c) {
         p.damage = aaDmg;
         p.life = (c.attackRange + 50.0f) / 640.0f;
         p.canDeny = true;
-        p.color = (c.team == Team::Blue) ? 0x60A5FAFF : 0xF87171FF;
+        p.isAutoAttack = true;
+        p.color = isCrit ? 0xFB923CFF : ((c.team == Team::Blue) ? 0x60A5FAFF : 0xF87171FF);
+        if (isCrit) addPopup(c.pos, "CRIT!", 0xFB923CFF);
         projectiles_.push_back(p);
     }
 }
@@ -947,8 +999,13 @@ void Game::castR(Champion& c) {
         float dmg = 175.0f + c.abilityPower * 1.2f;
         for (auto& e : champions_) {
             if (e.alive && e.team != c.team && dist(c.pos, e.pos) < 155.0f) {
-                applyDamageToChampion(e, dmg, c.id, c.team);
-                e.stunTimer = std::max(e.stunTimer, 1.4f);
+                float effectiveDmg = (e.bkbTimer > 0.0f) ? (dmg * 0.4f) : dmg;
+                applyDamageToChampion(e, effectiveDmg, c.id, c.team);
+                if (e.bkbTimer <= 0.0f) {
+                    e.stunTimer = std::max(e.stunTimer, 1.4f);
+                } else {
+                    addPopup(e.pos, "IMMUNE!", 0xFACC15FF);
+                }
             }
         }
         addPopup(c.pos, "UNSTOPPABLE!", 0xF59E0BFF);
@@ -1109,6 +1166,180 @@ void Game::tryBuyUpgrade(Champion& c, int slot) {
         c.hp += 150.0f;
         addPopup(c.pos, "+150 HP", 0x4ADE80FF);
     }
+}
+
+int Game::buybackCost(int level) {
+    return 150 + level * 25;
+}
+
+int Game::itemCost(ItemId id) {
+    switch (id) {
+        case ItemId::Boots: return 300;
+        case ItemId::Lifesteal: return 400;
+        case ItemId::Crit: return 450;
+        case ItemId::BlinkDagger: return 500;
+        case ItemId::Bkb: return 600;
+        default: return 0;
+    }
+}
+
+std::string Game::itemShortName(ItemId id) {
+    switch (id) {
+        case ItemId::Boots: return "BTS";
+        case ItemId::Lifesteal: return "LS";
+        case ItemId::Crit: return "CRT";
+        case ItemId::BlinkDagger: return "BLK";
+        case ItemId::Bkb: return "BKB";
+        default: return "";
+    }
+}
+
+std::string Game::itemName(ItemId id) {
+    switch (id) {
+        case ItemId::Boots: return "BOOTS";
+        case ItemId::Lifesteal: return "LIFESTEAL";
+        case ItemId::Crit: return "CRIT EDGE";
+        case ItemId::BlinkDagger: return "BLINK DAGGER";
+        case ItemId::Bkb: return "BKB";
+        default: return "NONE";
+    }
+}
+
+bool Game::isActiveItem(ItemId id) {
+    return id == ItemId::BlinkDagger || id == ItemId::Bkb;
+}
+
+float Game::lifestealRatio(const Champion& c) {
+    int count = 0;
+    for (const auto& s : c.items) {
+        if (s.id == ItemId::Lifesteal) count++;
+    }
+    return std::min(0.60f, count * 0.20f);
+}
+
+int Game::critChancePct(const Champion& c) {
+    int count = 0;
+    for (const auto& s : c.items) {
+        if (s.id == ItemId::Crit) count++;
+    }
+    return std::min(75, count * 25);
+}
+
+void Game::tryBuyShopCursor(Champion& c) {
+    int idx = (c.shopCursor % 8 + 8) % 8;
+    if (idx < 3) {
+        tryBuyUpgrade(c, idx + 1);
+        return;
+    }
+    static constexpr ItemId kShopItems[5] = {
+        ItemId::Boots, ItemId::Lifesteal, ItemId::Crit, ItemId::BlinkDagger, ItemId::Bkb
+    };
+    tryBuyItem(c, kShopItems[idx - 3]);
+}
+
+void Game::tryBuyItem(Champion& c, ItemId id) {
+    if (id == ItemId::None) return;
+    int cost = itemCost(id);
+    if (c.gold < cost) {
+        addPopup(c.pos, "NEED " + std::to_string(cost) + "G", 0x94A3B8FF);
+        return;
+    }
+    if (id == ItemId::Boots || id == ItemId::BlinkDagger || id == ItemId::Bkb) {
+        for (const auto& s : c.items) {
+            if (s.id == id) {
+                addPopup(c.pos, "ALREADY OWNED", 0x94A3B8FF);
+                return;
+            }
+        }
+    }
+    ItemSlot* emptySlot = nullptr;
+    for (auto& s : c.items) {
+        if (s.id == ItemId::None) {
+            emptySlot = &s;
+            break;
+        }
+    }
+    if (!emptySlot) {
+        addPopup(c.pos, "INVENTORY FULL", 0xF87171FF);
+        return;
+    }
+    c.gold -= cost;
+    emptySlot->id = id;
+    emptySlot->cooldown = 0.0f;
+    if (id == ItemId::BlinkDagger) emptySlot->maxCooldown = 14.0f;
+    else if (id == ItemId::Bkb) emptySlot->maxCooldown = 35.0f;
+    else emptySlot->maxCooldown = 0.0f;
+
+    if (id == ItemId::Boots) {
+        c.moveSpeed += 45.0f;
+    } else if (id == ItemId::Lifesteal) {
+        c.attackDamage += 18.0f;
+    } else if (id == ItemId::Crit) {
+        c.attackDamage += 22.0f;
+    }
+    addPopup(c.pos, "+" + itemName(id), 0xFACC15FF);
+}
+
+void Game::useActiveItem(Champion& c, int activeIndex) {
+    int found = 0;
+    ItemSlot* targetSlot = nullptr;
+    for (auto& s : c.items) {
+        if (isActiveItem(s.id)) {
+            if (found == activeIndex) {
+                targetSlot = &s;
+                break;
+            }
+            found++;
+        }
+    }
+    if (!targetSlot) return;
+    if (targetSlot->cooldown > 0.0f) {
+        addPopup(c.pos, itemShortName(targetSlot->id) + " ON CD", 0x94A3B8FF);
+        return;
+    }
+    if (targetSlot->id == ItemId::BlinkDagger) {
+        targetSlot->cooldown = targetSlot->maxCooldown;
+        c.recallTimer = 0.0f;
+        if (c.tpTimer > 0.0f) c.tpTimer = 0.0f;
+        c.pos = map_.resolveWallCollision(c.pos + c.aimDir.normalized() * 340.0f, c.radius);
+        addPopup(c.pos, "BLINK!", 0x38BDF8FF);
+    } else if (targetSlot->id == ItemId::Bkb) {
+        targetSlot->cooldown = targetSlot->maxCooldown;
+        c.bkbTimer = 5.0f;
+        c.stunTimer = 0.0f;
+        c.slowTimer = 0.0f;
+        addPopup(c.pos, "BKB IMMUNE!", 0xFACC15FF);
+    }
+}
+
+bool Game::tryBuyback(Champion& c) {
+    if (c.alive) return false;
+    if (c.cdBuyback > 0.0f) {
+        addPopup(c.pos, "BUYBACK ON CD", 0x94A3B8FF);
+        return false;
+    }
+    int cost = buybackCost(c.level);
+    if (c.gold < cost) {
+        addPopup(c.pos, "NEED " + std::to_string(cost) + "G", 0x94A3B8FF);
+        return false;
+    }
+    c.gold -= cost;
+    c.cdBuyback = c.maxCdBuyback;
+    c.alive = true;
+    c.respawnTimer = 0.0f;
+    c.hp = c.maxHp;
+    c.mana = c.maxMana;
+    c.pos = (c.team == Team::Blue) ? map_.blueBase() : map_.redBase();
+    c.stunTimer = 0.0f;
+    c.slowTimer = 0.0f;
+    c.bkbTimer = 0.0f;
+    c.recallTimer = 0.0f;
+    c.tpTimer = 0.0f;
+    c.tpSelecting = false;
+    c.tpTargetTowerId = -1;
+    c.shopOpen = false;
+    addPopup(c.pos, "BUYBACK!", 0xFACC15FF);
+    return true;
 }
 
 void Game::updateMinions(float dt) {
@@ -1306,14 +1537,29 @@ void Game::updateProjectiles(float dt) {
             if (!c.alive || c.team == p.team || alreadyHit(c.id)) continue;
             if (dist(p.pos, c.pos) <= p.radius + c.radius) {
                 p.hitIds.push_back(c.id);
-                applyDamageToChampion(c, p.damage, p.ownerId, p.team);
-                if (p.stunDuration > 0.0f) {
-                    c.stunTimer = std::max(c.stunTimer, p.stunDuration);
-                    addPopup(c.pos, "STUN!", 0xFACC15FF);
+                float dmg = p.damage;
+                if (!p.isAutoAttack && c.bkbTimer > 0.0f) {
+                    dmg *= 0.4f;
                 }
-                if (p.slowDuration > 0.0f) {
-                    c.slowTimer = std::max(c.slowTimer, p.slowDuration);
-                    addPopup(c.pos, "SLOW!", 0x38BDF8FF);
+                applyDamageToChampion(c, dmg, p.ownerId, p.team);
+                if (p.isAutoAttack) {
+                    if (auto* atk = findChampById(p.ownerId)) {
+                        float ls = lifestealRatio(*atk);
+                        if (ls > 0.0f) atk->hp = std::min(atk->maxHp, atk->hp + dmg * ls);
+                    }
+                } else if (c.bkbTimer > 0.0f) {
+                    if (p.stunDuration > 0.0f || p.slowDuration > 0.0f) {
+                        addPopup(c.pos, "IMMUNE!", 0xFACC15FF);
+                    }
+                } else {
+                    if (p.stunDuration > 0.0f) {
+                        c.stunTimer = std::max(c.stunTimer, p.stunDuration);
+                        addPopup(c.pos, "STUN!", 0xFACC15FF);
+                    }
+                    if (p.slowDuration > 0.0f) {
+                        c.slowTimer = std::max(c.slowTimer, p.slowDuration);
+                        addPopup(c.pos, "SLOW!", 0x38BDF8FF);
+                    }
                 }
                 if (!p.piercing) { p.life = 0.0f; break; }
             }
@@ -1328,6 +1574,12 @@ void Game::updateProjectiles(float dt) {
             if (dist(p.pos, m.pos) <= p.radius + m.radius) {
                 p.hitIds.push_back(m.id);
                 applyDamageToMinion(m, p.damage, p.ownerId);
+                if (p.isAutoAttack && isEnemy) {
+                    if (auto* atk = findChampById(p.ownerId)) {
+                        float ls = lifestealRatio(*atk);
+                        if (ls > 0.0f) atk->hp = std::min(atk->maxHp, atk->hp + p.damage * ls);
+                    }
+                }
                 if (!p.piercing) { p.life = 0.0f; break; }
             }
         }
@@ -1348,6 +1600,12 @@ void Game::updateProjectiles(float dt) {
             if (dist(p.pos, j.pos) <= p.radius + j.radius) {
                 p.hitIds.push_back(j.id);
                 applyDamageToJungle(j, p.damage, p.ownerId);
+                if (p.isAutoAttack) {
+                    if (auto* atk = findChampById(p.ownerId)) {
+                        float ls = lifestealRatio(*atk);
+                        if (ls > 0.0f) atk->hp = std::min(atk->maxHp, atk->hp + p.damage * ls);
+                    }
+                }
                 if (!p.piercing) { p.life = 0.0f; break; }
             }
         }
@@ -1363,7 +1621,8 @@ void Game::updateZones(float dt) {
             float dmg = z.dps * 0.25f;
             for (auto& c : champions_) {
                 if (c.alive && c.team != z.team && dist(z.pos, c.pos) <= z.radius) {
-                    applyDamageToChampion(c, dmg, z.ownerId, z.team);
+                    float effectiveDmg = (c.bkbTimer > 0.0f) ? (dmg * 0.4f) : dmg;
+                    applyDamageToChampion(c, effectiveDmg, z.ownerId, z.team);
                 }
             }
             for (auto& m : minions_) {

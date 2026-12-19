@@ -72,6 +72,8 @@ int main(int /*argc*/, char* /*argv*/[]) {
     bool fullscreen = false;
     bool prevBuy1 = false, prevBuy2 = false, prevBuy3 = false;
     bool prevTp = false, prevTpLeft = false, prevTpRight = false, prevAttack = false;
+    bool prevShopToggle = false, prevShopLeft = false, prevShopRight = false, prevShopBuy = false;
+    bool prevItem1 = false, prevItem2 = false, prevBuyback = false;
     Uint64 prevTicks = SDL_GetPerformanceCounter();
     const double freq = static_cast<double>(SDL_GetPerformanceFrequency());
 
@@ -177,6 +179,10 @@ int main(int /*argc*/, char* /*argv*/[]) {
         bool b1 = kb[SDL_SCANCODE_1];
         bool b2 = kb[SDL_SCANCODE_2];
         bool b3 = kb[SDL_SCANCODE_3];
+        bool shopBtn = kb[SDL_SCANCODE_P] || kb[SDL_SCANCODE_TAB];
+        bool item1Btn = kb[SDL_SCANCODE_Z] || kb[SDL_SCANCODE_5];
+        bool item2Btn = kb[SDL_SCANCODE_X] || kb[SDL_SCANCODE_6];
+        bool dpadLeft = false, dpadRight = false;
 
         if (pad) {
             float lx = axisNorm(SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTX));
@@ -203,9 +209,11 @@ int main(int /*argc*/, char* /*argv*/[]) {
             if (SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_BACK)) input.ward = true;
             if (SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_DPAD_DOWN)) input.recall = true;
 
-            b1 = b1 || SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_DPAD_LEFT);
-            b2 = b2 || SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_DPAD_UP);
-            b3 = b3 || SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_DPAD_RIGHT);
+            dpadLeft = SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_DPAD_LEFT) != 0;
+            dpadRight = SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_DPAD_RIGHT) != 0;
+            shopBtn = shopBtn || SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_DPAD_UP);
+            item1Btn = item1Btn || dpadLeft;
+            item2Btn = item2Btn || dpadRight;
         }
 
         input.buy1 = b1 && !prevBuy1;
@@ -219,9 +227,32 @@ int main(int /*argc*/, char* /*argv*/[]) {
         prevTp = tpBtn;
 
         const auto* curPlayer = game.player();
-        if (curPlayer && curPlayer->tpSelecting) {
-            bool leftBtn = kb[SDL_SCANCODE_LEFT] || b1;
-            bool rightBtn = kb[SDL_SCANCODE_RIGHT] || b3;
+        bool shopEsc = curPlayer && curPlayer->shopOpen && kb[SDL_SCANCODE_ESCAPE];
+        input.shopToggle = (game.phase() == ln::GamePhase::Playing) &&
+                           ((shopBtn && !prevShopToggle) || shopEsc);
+        prevShopToggle = shopBtn;
+
+        if (curPlayer && curPlayer->shopOpen) {
+            bool leftBtn = kb[SDL_SCANCODE_LEFT] || dpadLeft;
+            bool rightBtn = kb[SDL_SCANCODE_RIGHT] || dpadRight;
+            if (leftBtn && !prevShopLeft) input.shopCycle = -1;
+            else if (rightBtn && !prevShopRight) input.shopCycle = 1;
+            prevShopLeft = leftBtn;
+            prevShopRight = rightBtn;
+
+            bool buyBtn = input.attack || kb[SDL_SCANCODE_RETURN];
+            input.shopBuy = buyBtn && !prevShopBuy;
+            prevShopBuy = buyBtn;
+            input.attack = false;
+            prevItem1 = item1Btn;
+            prevItem2 = item2Btn;
+            prevTpLeft = false;
+            prevTpRight = false;
+            prevAttack = false;
+            prevBuyback = false;
+        } else if (curPlayer && curPlayer->tpSelecting) {
+            bool leftBtn = kb[SDL_SCANCODE_LEFT] || dpadLeft;
+            bool rightBtn = kb[SDL_SCANCODE_RIGHT] || dpadRight;
             if (leftBtn && !prevTpLeft) input.tpCycle = -1;
             else if (rightBtn && !prevTpRight) input.tpCycle = 1;
             prevTpLeft = leftBtn;
@@ -229,10 +260,33 @@ int main(int /*argc*/, char* /*argv*/[]) {
             bool rawAtk = input.attack;
             input.attack = rawAtk && !prevAttack;
             prevAttack = rawAtk;
+            prevShopLeft = false;
+            prevShopRight = false;
+            prevShopBuy = false;
+            prevItem1 = item1Btn;
+            prevItem2 = item2Btn;
+            prevBuyback = false;
         } else {
             prevTpLeft = false;
             prevTpRight = false;
+            prevShopLeft = false;
+            prevShopRight = false;
+            prevShopBuy = false;
             prevAttack = input.attack;
+
+            if (curPlayer && !curPlayer->alive) {
+                bool bbBtn = input.attack || kb[SDL_SCANCODE_RETURN];
+                input.buyback = bbBtn && !prevBuyback;
+                prevBuyback = bbBtn;
+                prevItem1 = item1Btn;
+                prevItem2 = item2Btn;
+            } else {
+                prevBuyback = false;
+                input.useItem1 = item1Btn && !prevItem1;
+                input.useItem2 = item2Btn && !prevItem2;
+                prevItem1 = item1Btn;
+                prevItem2 = item2Btn;
+            }
         }
 
         game.update(dt, input);
