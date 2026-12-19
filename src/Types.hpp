@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <string>
@@ -86,6 +87,21 @@ struct JungleCamp {
     bool alive = true;
 };
 
+enum class ItemId : uint8_t {
+    None = 0,
+    Boots = 1,       // +45 Move Speed (300G)
+    Lifesteal = 2,   // +18 AD, +20% Lifesteal on AA (400G)
+    Crit = 3,        // +22 AD, +25% Crit 1.75x AA (450G)
+    BlinkDagger = 4, // Active: Blink 340u along aimDir, 14s CD (500G)
+    Bkb = 5          // Active: 5s Spell Immunity (cleanses & blocks stun/slow, -60% spell dmg), 35s CD (600G)
+};
+
+struct ItemSlot {
+    ItemId id = ItemId::None;
+    float cooldown = 0.0f;
+    float maxCooldown = 0.0f;
+};
+
 struct Champion {
     int id = 0;
     bool isPlayer = false;
@@ -157,6 +173,14 @@ struct Champion {
     int tomeTier = 0;
     int armorTier = 0;
 
+    // 6-slot inventory & active items
+    std::array<ItemSlot, 6> items{};
+    float bkbTimer = 0.0f;
+    float cdBuyback = 0.0f;
+    float maxCdBuyback = 90.0f;
+    bool shopOpen = false;
+    int shopCursor = 0;
+
     // Tower aggro tracking
     float lastHitEnemyChampTime = -100.0f;
 };
@@ -175,6 +199,7 @@ struct Projectile {
     bool piercing = false;
     bool isUlt = false;
     bool canDeny = false;
+    bool isAutoAttack = false;
     uint32_t color = 0x38BDF8FF;
     std::vector<int> hitIds;
 };
@@ -259,6 +284,12 @@ struct InputState {
     bool buy1 = false;
     bool buy2 = false;
     bool buy3 = false;
+    bool shopToggle = false;
+    int shopCycle = 0; // -1 prev item, +1 next item
+    bool shopBuy = false;
+    bool useItem1 = false;
+    bool useItem2 = false;
+    bool buyback = false;
 };
 
 } // namespace ln
