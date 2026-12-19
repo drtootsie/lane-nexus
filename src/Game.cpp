@@ -118,6 +118,35 @@ const Champion* Game::player() const {
     return nullptr;
 }
 
+Champion* Game::mutablePlayer() {
+    for (auto& c : champions_) {
+        if (c.isPlayer) return &c;
+    }
+    return nullptr;
+}
+
+std::vector<int> Game::aliveAlliedTowerIds(Team team) const {
+    std::vector<int> ids;
+    for (const auto& t : towers_) {
+        if (t.alive && t.team == team) ids.push_back(t.id);
+    }
+    return ids;
+}
+
+const Tower* Game::findTowerById(int id) const {
+    for (const auto& t : towers_) {
+        if (t.id == id) return &t;
+    }
+    return nullptr;
+}
+
+std::string Game::towerLabel(const Tower& t) {
+    if (t.tier == 4) return "NEXUS";
+    const char* laneStr = (t.lane == Lane::Top) ? "TOP" : (t.lane == Lane::Mid ? "MID" : "BOT");
+    if (t.tier == 3) return std::string(laneStr) + " INHIB";
+    return std::string(laneStr) + " T" + std::to_string(t.tier);
+}
+
 int Game::blueTowersLeft() const {
     int count = 0;
     for (const auto& t : towers_) if (t.alive && t.team == Team::Blue) count++;
@@ -250,6 +279,9 @@ void Game::updateChampion(Champion& c, float dt, const InputState* in) {
             c.pos = (c.team == Team::Blue) ? map_.blueBase() : map_.redBase();
             c.stunTimer = 0.0f;
             c.recallTimer = 0.0f;
+            c.tpTimer = 0.0f;
+            c.tpSelecting = false;
+            c.tpTargetTowerId = -1;
         }
         return;
     }
@@ -264,6 +296,7 @@ void Game::updateChampion(Champion& c, float dt, const InputState* in) {
     c.cdFlash = std::max(0.0f, c.cdFlash - dt);
     c.cdSummoner = std::max(0.0f, c.cdSummoner - dt);
     c.cdWard = std::max(0.0f, c.cdWard - dt);
+    c.cdTp = std::max(0.0f, c.cdTp - dt);
     c.stunTimer = std::max(0.0f, c.stunTimer - dt);
     c.slowTimer = std::max(0.0f, c.slowTimer - dt);
     c.blueBuffTimer = std::max(0.0f, c.blueBuffTimer - dt);
@@ -319,14 +352,74 @@ void Game::updateChampion(Champion& c, float dt, const InputState* in) {
 
     if (!in || c.stunTimer > 0.0f) return;
 
-    // Shop buys
-    if (in->buy1) tryBuyUpgrade(c, 1);
-    if (in->buy2) tryBuyUpgrade(c, 2);
-    if (in->buy3) tryBuyUpgrade(c, 3);
+    bool suppressAttack = false;
+    bool suppressE = false;
 
-    // Movement cancels recall
+    // Town Portal Scroll (TP) target selection & channel
+    if (c.tpSelecting) {
+        std::vector<int> alliedIds = aliveAlliedTowerIds(c.team);
+        if (alliedIds.empty()) {
+            c.tpSelecting = false;
+        } else {
+            auto it = std::find(alliedIds.begin(), alliedIds.end(), c.tpTargetTowerId);
+            if (it == alliedIds.end()) {
+                c.tpTargetTowerId = alliedIds.front();
+                it = alliedIds.begin();
+            }
+            if (in->tpCycle != 0) {
+                size_t idx = static_cast<size_t>(std::distance(alliedIds.begin(), it));
+                size_t n = alliedIds.size();
+                idx = (in->tpCycle > 0) ? ((idx + 1) % n) : ((idx + n - 1) % n);
+                c.tpTargetTowerId = alliedIds[idx];
+            }
+            if (in->e || in->move.lenSq() > 0.05f) {
+                c.tpSelecting = false;
+                if (in->e) suppressE = true;
+            } else if (in->tp || in->attack) {
+                c.tpSelecting = false;
+                c.tpTimer = 2.5f;
+                c.recallTimer = 0.0f;
+                addPopup(c.pos, "TP CHANNEL...", 0x38BDF8FF);
+                if (in->attack) suppressAttack = true;
+            }
+        }
+    } else if (in->tp && c.tpTimer <= 0.0f) {
+        if (c.cdTp <= 0.0f) {
+            std::vector<int> alliedIds = aliveAlliedTowerIds(c.team);
+            if (!alliedIds.empty()) {
+                int bestId = alliedIds.front();
+                int bestTier = 99;
+                for (int id : alliedIds) {
+                    if (const Tower* t = findTowerById(id)) {
+                        if (t->lane == c.assignedLane && t->tier < bestTier) {
+                            bestTier = t->tier;
+                            bestId = id;
+                        }
+                    }
+                }
+                c.tpSelecting = true;
+                c.tpTargetTowerId = bestId;
+            }
+        } else {
+            addPopup(c.pos, "TP ON CD", 0x94A3B8FF);
+        }
+    }
+
+    // Shop buys (suppressed while cycling TP towers)
+    if (!c.tpSelecting) {
+        if (in->buy1) tryBuyUpgrade(c, 1);
+        if (in->buy2) tryBuyUpgrade(c, 2);
+        if (in->buy3) tryBuyUpgrade(c, 3);
+    }
+
+    // Movement cancels recall and TP channel
     if (in->move.lenSq() > 0.05f) {
         c.recallTimer = 0.0f;
+        if (c.tpTimer > 0.0f) {
+            c.tpTimer = 0.0f;
+            addPopup(c.pos, "TP CANCELLED", 0xF87171FF);
+        }
+        c.tpSelecting = false;
         Vec2 moveDir = in->move.normalized();
         float spd = (c.moveSpeed + (c.drakeBuffTimer > 0.0f ? 30.0f : 0.0f) +
                      (c.hasteTimer > 0.0f ? 95.0f : 0.0f)) *
@@ -336,7 +429,7 @@ void Game::updateChampion(Champion& c, float dt, const InputState* in) {
         if (!in->hasAim) {
             c.aimDir = moveDir;
         }
-    } else if (in->recall && c.recallTimer <= 0.0f) {
+    } else if (in->recall && c.recallTimer <= 0.0f && c.tpTimer <= 0.0f) {
         c.recallTimer = 2.5f;
         addPopup(c.pos, "RECALLING...", 0x38BDF8FF);
     }
@@ -349,14 +442,32 @@ void Game::updateChampion(Champion& c, float dt, const InputState* in) {
         }
     }
 
+    if (c.tpTimer > 0.0f) {
+        c.tpTimer -= dt;
+        if (c.tpTimer <= 0.0f) {
+            c.tpTimer = 0.0f;
+            if (const Tower* dest = findTowerById(c.tpTargetTowerId);
+                dest && dest->alive && dest->team == c.team) {
+                Vec2 toBase = (base - dest->pos).normalized();
+                if (toBase.lenSq() < 0.01f) toBase = {0.0f, 0.0f};
+                c.pos = map_.resolveWallCollision(
+                    dest->pos + toBase * (dest->radius + c.radius + 10.0f), c.radius);
+                c.cdTp = c.maxCdTp;
+                addPopup(c.pos, "TP!", 0x38BDF8FF);
+            } else {
+                addPopup(c.pos, "TP CANCELLED", 0xF87171FF);
+            }
+        }
+    }
+
     if (in->hasAim && in->aim.lenSq() > 0.04f) {
         c.aimDir = in->aim.normalized();
     }
 
-    if (in->attack && c.aaCooldown <= 0.0f) performAutoAttack(c);
+    if (!suppressAttack && in->attack && c.aaCooldown <= 0.0f) performAutoAttack(c);
     if (in->q && c.cdQ <= 0.0f) castQ(c);
     if (in->w && c.cdW <= 0.0f) castW(c);
-    if (in->e && c.cdE <= 0.0f) castE(c);
+    if (!suppressE && in->e && c.cdE <= 0.0f) castE(c);
     if (in->r && c.cdR <= 0.0f) castR(c);
     if (in->flash && c.cdFlash <= 0.0f) castFlash(c);
     if (in->summoner && c.cdSummoner <= 0.0f) castSummoner(c);
@@ -536,6 +647,17 @@ void Game::performAutoAttack(Champion& c) {
                 }
             }
         }
+        // Creep Deny: attack own <50% HP minion if no enemy champ/minion in range
+        if (!hitAny) {
+            for (auto& m : minions_) {
+                if (m.alive && m.team == c.team && m.hp < m.maxHp * 0.5f &&
+                    dist(c.pos, m.pos) <= c.attackRange + m.radius) {
+                    applyDamageToMinion(m, aaDmg, c.id);
+                    hitAny = true;
+                    break;
+                }
+            }
+        }
         if (!hitAny) {
             for (auto& t : towers_) {
                 if (t.alive && t.team != c.team && dist(c.pos, t.pos) <= c.attackRange + t.radius) {
@@ -559,6 +681,17 @@ void Game::performAutoAttack(Champion& c) {
         Vec2 nearest = findNearestEnemyTarget(c.pos, c.team, c.attackRange + 35.0f);
         if (nearest.lenSq() > 0.1f) {
             dir = (nearest - c.pos).normalized();
+        } else {
+            float bestD = c.attackRange + 35.0f;
+            for (const auto& m : minions_) {
+                if (m.alive && m.team == c.team && m.hp < m.maxHp * 0.5f) {
+                    float d = dist(c.pos, m.pos);
+                    if (d <= bestD) {
+                        bestD = d;
+                        dir = (m.pos - c.pos).normalized();
+                    }
+                }
+            }
         }
         Projectile p;
         p.id = nextEntityId_++;
@@ -569,6 +702,7 @@ void Game::performAutoAttack(Champion& c) {
         p.radius = 7.0f;
         p.damage = aaDmg;
         p.life = (c.attackRange + 50.0f) / 640.0f;
+        p.canDeny = true;
         p.color = (c.team == Team::Blue) ? 0x60A5FAFF : 0xF87171FF;
         projectiles_.push_back(p);
     }
@@ -1187,7 +1321,10 @@ void Game::updateProjectiles(float dt) {
         if (p.life <= 0.0f) continue;
 
         for (auto& m : minions_) {
-            if (!m.alive || m.team == p.team || alreadyHit(m.id)) continue;
+            if (!m.alive || alreadyHit(m.id)) continue;
+            bool isEnemy = (m.team != p.team);
+            bool isDeniableAlly = (p.canDeny && m.team == p.team && m.hp < m.maxHp * 0.5f);
+            if (!isEnemy && !isDeniableAlly) continue;
             if (dist(p.pos, m.pos) <= p.radius + m.radius) {
                 p.hitIds.push_back(m.id);
                 applyDamageToMinion(m, p.damage, p.ownerId);
@@ -1326,6 +1463,12 @@ void Game::applyDamageToMinion(Minion& m, float dmg, int attackerChampId) {
         m.alive = false;
         Team killerTeam = (m.team == Team::Blue) ? Team::Red : Team::Blue;
         if (auto* atk = findChampById(attackerChampId)) {
+            if (atk->team == m.team) {
+                // Creep Deny: deny enemy gold and halve enemy XP
+                addPopup(m.pos, "DENIED!", 0x94A3B8FF);
+                awardXpNear(m.pos, killerTeam, 11.0f);
+                return;
+            }
             int g = m.isCaster ? 32 : 24;
             atk->gold += g;
             atk->cs++;

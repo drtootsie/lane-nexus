@@ -134,6 +134,10 @@ struct Champion {
     float slowTimer = 0.0f;
     float spinTimer = 0.0f;
     float recallTimer = 0.0f;
+    float cdTp = 0.0f, maxCdTp = 45.0f;
+    float tpTimer = 0.0f;
+    bool tpSelecting = false;
+    int tpTargetTowerId = -1;
     float respawnTimer = 0.0f;
     bool alive = true;
     bool inBrush = false;
@@ -170,6 +174,7 @@ struct Projectile {
     float slowDuration = 0.0f;
     bool piercing = false;
     bool isUlt = false;
+    bool canDeny = false;
     uint32_t color = 0x38BDF8FF;
     std::vector<int> hitIds;
 };
@@ -249,6 +254,8 @@ struct InputState {
     bool summoner = false;
     bool ward = false;
     bool recall = false;
+    bool tp = false;
+    int tpCycle = 0; // -1 prev tower, +1 next tower
     bool buy1 = false;
     bool buy2 = false;
     bool buy3 = false;

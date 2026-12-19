@@ -41,6 +41,12 @@ public:
     bool isVisibleToTeam(Vec2 pos, Team team) const;
 
     const Champion* player() const;
+    Champion* mutablePlayer();
+    std::vector<Minion>& mutableMinions() { return minions_; }
+    std::vector<Champion>& mutableChampions() { return champions_; }
+    std::vector<int> aliveAlliedTowerIds(Team team) const;
+    const Tower* findTowerById(int id) const;
+    static std::string towerLabel(const Tower& t);
     float matchTime() const { return matchTime_; }
     int blueKills() const { return blueKills_; }
     int redKills() const { return redKills_; }

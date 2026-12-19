@@ -71,6 +71,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
     bool running = true;
     bool fullscreen = false;
     bool prevBuy1 = false, prevBuy2 = false, prevBuy3 = false;
+    bool prevTp = false, prevTpLeft = false, prevTpRight = false, prevAttack = false;
     Uint64 prevTicks = SDL_GetPerformanceCounter();
     const double freq = static_cast<double>(SDL_GetPerformanceFrequency());
 
@@ -211,6 +212,28 @@ int main(int /*argc*/, char* /*argv*/[]) {
         input.buy2 = b2 && !prevBuy2;
         input.buy3 = b3 && !prevBuy3;
         prevBuy1 = b1; prevBuy2 = b2; prevBuy3 = b3;
+
+        bool tpBtn = kb[SDL_SCANCODE_G] ||
+                     (pad && SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_START));
+        input.tp = (game.phase() == ln::GamePhase::Playing) && tpBtn && !prevTp;
+        prevTp = tpBtn;
+
+        const auto* curPlayer = game.player();
+        if (curPlayer && curPlayer->tpSelecting) {
+            bool leftBtn = kb[SDL_SCANCODE_LEFT] || b1;
+            bool rightBtn = kb[SDL_SCANCODE_RIGHT] || b3;
+            if (leftBtn && !prevTpLeft) input.tpCycle = -1;
+            else if (rightBtn && !prevTpRight) input.tpCycle = 1;
+            prevTpLeft = leftBtn;
+            prevTpRight = rightBtn;
+            bool rawAtk = input.attack;
+            input.attack = rawAtk && !prevAttack;
+            prevAttack = rawAtk;
+        } else {
+            prevTpLeft = false;
+            prevTpRight = false;
+            prevAttack = input.attack;
+        }
 
         game.update(dt, input);
         renderer.render(game, winW, winH);

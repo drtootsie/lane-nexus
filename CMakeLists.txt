@@ -48,7 +48,7 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING AND NOT CMAKE_SYSTEM_NAME STREQUAL "WindowsStore")
-    add_executable(lane_nexus_tests tests/smoke_test.cpp src/Map.cpp)
+    add_executable(lane_nexus_tests tests/smoke_test.cpp src/Map.cpp src/Game.cpp)
     target_include_directories(lane_nexus_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     if(MSVC)
         target_compile_options(lane_nexus_tests PRIVATE /W4)
