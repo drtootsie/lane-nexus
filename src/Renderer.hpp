@@ -23,6 +23,7 @@ private:
     void renderHud(const Game& game, int winW, int winH);
     void renderMinimap(const Game& game, int winW, int winH);
     void renderScoreboard(const Game& game, int winW, int winH);
+    void renderBoonDraft(const Game& game, int winW, int winH);
     void renderEndBanner(const Game& game, int winW, int winH);
 
     void setColor(uint32_t rgba);

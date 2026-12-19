@@ -34,6 +34,7 @@ public:
     const std::vector<Ward>& wards() const { return wards_; }
     const std::vector<Achievement>& achievements() const { return achievements_; }
     const std::vector<AchievementToast>& toasts() const { return toasts_; }
+    const std::vector<LightningArc>& lightningArcs() const { return lightningArcs_; }
     const CareerStats& career() const { return career_; }
     bool scoreboardOpen() const { return scoreboardOpen_; }
     int lastMatchXpEarned() const { return lastMatchXpEarned_; }
@@ -55,6 +56,9 @@ public:
     static bool isActiveItem(ItemId id);
     static float lifestealRatio(const Champion& c);
     static int critChancePct(const Champion& c);
+    static float spellVampRatio(const Champion& c);
+    static std::string boonName(BoonId id);
+    static std::string boonDesc(BoonId id);
     float matchTime() const { return matchTime_; }
     int blueKills() const { return blueKills_; }
     int redKills() const { return redKills_; }
@@ -93,10 +97,13 @@ private:
     void updateRunes(float dt);
     void updatePopups(float dt);
 
-    void applyDamageToChampion(Champion& target, float dmg, int attackerChampId, Team attackerTeam);
-    void applyDamageToMinion(Minion& m, float dmg, int attackerChampId);
+    void applyDamageToChampion(Champion& target, float dmg, int attackerChampId, Team attackerTeam, bool isAbility = false);
+    void applyDamageToMinion(Minion& m, float dmg, int attackerChampId, bool isAbility = false);
     void applyDamageToTower(Tower& t, float dmg, int attackerChampId);
-    void applyDamageToJungle(JungleCamp& j, float dmg, int attackerChampId);
+    void applyDamageToJungle(JungleCamp& j, float dmg, int attackerChampId, bool isAbility = false);
+    void triggerChainLightning(Champion& caster, Vec2 impactPos, int primaryTargetId, float aaDmg);
+    void triggerCooldownDash(Champion& caster);
+    void applyBoonChoice(Champion& c, BoonId id);
     void updateStealth();
     void awardXpNear(Vec2 pos, Team team, float amount);
     void addPopup(Vec2 pos, const std::string& text, uint32_t color);
@@ -144,6 +151,7 @@ private:
     std::vector<Ward> wards_;
     std::vector<Achievement> achievements_;
     std::vector<AchievementToast> toasts_;
+    std::vector<LightningArc> lightningArcs_;
 };
 
 } // namespace ln

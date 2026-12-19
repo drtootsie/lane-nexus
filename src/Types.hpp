@@ -186,6 +186,29 @@ struct Champion {
     // Tower aggro & assist tracking
     float lastHitEnemyChampTime = -100.0f;
     std::vector<std::pair<int, float>> recentAttackers;
+
+    // Hades-Style Level-Up Boons (Lvl 6 / 11 / 16)
+    std::array<int, 3> boonRanks{}; // [0]=ChainLightningAA, [1]=VampiricAbilities, [2]=CooldownDash
+    bool boonDraftOpen = false;
+    int boonCursor = 0;
+    int pendingBoonDrafts = 0;
+
+    // Shadow of War Nemesis Rival
+    bool isNemesis = false;
+    int nemesisBounty = 0;
+    int nemesisKillsOnPlayer = 0;
+};
+
+enum class BoonId : uint8_t {
+    ChainLightningAA = 0,
+    VampiricAbilities = 1,
+    CooldownDash = 2
+};
+
+struct LightningArc {
+    Vec2 from{};
+    Vec2 to{};
+    float timer = 0.22f;
 };
 
 struct Projectile {
@@ -315,6 +338,8 @@ struct InputState {
     bool useItem2 = false;
     bool buyback = false;
     bool scoreboardToggle = false;
+    int boonCycle = 0; // -1 prev boon, +1 next boon
+    bool boonConfirm = false;
 };
 
 } // namespace ln

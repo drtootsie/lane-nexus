@@ -75,6 +75,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
     bool prevShopToggle = false, prevShopLeft = false, prevShopRight = false, prevShopBuy = false;
     bool prevItem1 = false, prevItem2 = false, prevBuyback = false;
     bool prevScoreboard = false;
+    bool prevBoonLeft = false, prevBoonRight = false, prevBoonConfirm = false;
     Uint64 prevTicks = SDL_GetPerformanceCounter();
     const double freq = static_cast<double>(SDL_GetPerformanceFrequency());
 
@@ -239,7 +240,35 @@ int main(int /*argc*/, char* /*argv*/[]) {
                            ((shopBtn && !prevShopToggle) || shopEsc);
         prevShopToggle = shopBtn;
 
-        if (curPlayer && curPlayer->shopOpen) {
+        if (curPlayer && curPlayer->boonDraftOpen) {
+            bool leftBtn = kb[SDL_SCANCODE_LEFT] || dpadLeft;
+            bool rightBtn = kb[SDL_SCANCODE_RIGHT] || dpadRight;
+            if (leftBtn && !prevBoonLeft) input.boonCycle = -1;
+            else if (rightBtn && !prevBoonRight) input.boonCycle = 1;
+            prevBoonLeft = leftBtn;
+            prevBoonRight = rightBtn;
+
+            bool confirmBtn = input.attack || kb[SDL_SCANCODE_RETURN] || kb[SDL_SCANCODE_SPACE];
+            input.boonConfirm = confirmBtn && !prevBoonConfirm;
+            prevBoonConfirm = confirmBtn;
+
+            input.attack = false;
+            input.buy1 = false;
+            input.buy2 = false;
+            input.buy3 = false;
+            input.shopToggle = false;
+            input.tp = false;
+            input.scoreboardToggle = false;
+            prevItem1 = item1Btn;
+            prevItem2 = item2Btn;
+            prevShopLeft = false;
+            prevShopRight = false;
+            prevShopBuy = false;
+            prevTpLeft = false;
+            prevTpRight = false;
+            prevAttack = false;
+            prevBuyback = false;
+        } else if (curPlayer && curPlayer->shopOpen) {
             bool leftBtn = kb[SDL_SCANCODE_LEFT] || dpadLeft;
             bool rightBtn = kb[SDL_SCANCODE_RIGHT] || dpadRight;
             if (leftBtn && !prevShopLeft) input.shopCycle = -1;
@@ -255,6 +284,9 @@ int main(int /*argc*/, char* /*argv*/[]) {
             prevItem2 = item2Btn;
             prevTpLeft = false;
             prevTpRight = false;
+            prevBoonLeft = false;
+            prevBoonRight = false;
+            prevBoonConfirm = false;
             prevAttack = false;
             prevBuyback = false;
         } else if (curPlayer && curPlayer->tpSelecting) {
@@ -276,6 +308,9 @@ int main(int /*argc*/, char* /*argv*/[]) {
         } else {
             prevTpLeft = false;
             prevTpRight = false;
+            prevBoonLeft = false;
+            prevBoonRight = false;
+            prevBoonConfirm = false;
             prevShopLeft = false;
             prevShopRight = false;
             prevShopBuy = false;
