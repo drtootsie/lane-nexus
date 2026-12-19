@@ -496,7 +496,7 @@ void Renderer::renderHud(const Game& game, int winW, int winH) {
     drawText(winW / 2 - 240, 22, buf, 2, 0xF8FAFCFF);
 
     // Bottom Ability + Stats HUD
-    int hudW = 716, hudH = 96;
+    int hudW = 772, hudH = 96;
     int hx = winW / 2 - hudW / 2;
     int hy = winH - hudH - 12;
     SDL_Rect hudBox{hx, hy, hudW, hudH};
@@ -554,22 +554,54 @@ void Renderer::renderHud(const Game& game, int winW, int winH) {
         }
     }
 
-    // Summoner Spells & Ward: Flash (RB / Shift), Heal/Smite (LT / C), Ward (Back / 4)
-    const char* sumLabels[3] = {"FL", "HL", "WD"};
-    float sumCds[3] = {p->cdFlash, p->cdSummoner, p->cdWard};
-    for (int i = 0; i < 3; ++i) {
+    // Summoner Spells, Ward & TP: Flash (RB / Shift), Heal/Smite (LT / C), Ward (Back / 4), TP (Start / G)
+    const char* sumLabels[4] = {"FL", "HL", "WD", "TP"};
+    float sumCds[4] = {p->cdFlash, p->cdSummoner, p->cdWard, p->cdTp};
+    for (int i = 0; i < 4; ++i) {
         int sx = hx + 526 + i * 56;
         int sy = hy + 14;
         SDL_Rect slot{sx, sy, 48, 48};
         bool ready = (sumCds[i] <= 0.0f);
-        setColor(ready ? (i == 2 ? 0x166534FF : 0x0F766EFF) : 0x1E293BFF);
+        uint32_t fillCol = (i == 2) ? 0x166534FF : (i == 3 ? 0x1D4ED8FF : 0x0F766EFF);
+        uint32_t edgeCol = (i == 2) ? 0x4ADE80FF : (i == 3 ? 0x38BDF8FF : 0x2DD4BFFF);
+        if (i == 3 && (p->tpSelecting || p->tpTimer > 0.0f)) {
+            fillCol = 0x0369A1FF;
+            edgeCol = 0xFACC15FF;
+        }
+        setColor(ready ? fillCol : 0x1E293BFF);
         SDL_RenderFillRect(sdl_, &slot);
-        setColor(ready ? (i == 2 ? 0x4ADE80FF : 0x2DD4BFFF) : 0x475569FF);
+        setColor(ready ? edgeCol : 0x475569FF);
         SDL_RenderDrawRect(sdl_, &slot);
         drawText(sx + 8, sy + 14, sumLabels[i], 2, ready ? 0xFFFFFFFF : 0x64748BFF);
         if (!ready) {
             drawText(sx + 10, sy + 52, std::to_string(static_cast<int>(std::ceil(sumCds[i]))) + "S", 2, 0xFACC15FF);
         }
+    }
+
+    // TP target selector & channel bar
+    if (p->tpSelecting) {
+        const Tower* dest = game.findTowerById(p->tpTargetTowerId);
+        std::string label = dest ? Game::towerLabel(*dest) : "NONE";
+        int bx2 = winW / 2 - 260;
+        int by2 = hy - 44;
+        SDL_Rect tbar{bx2, by2, 520, 34};
+        setColor(0x0F172AF0);
+        SDL_RenderFillRect(sdl_, &tbar);
+        setColor(0x38BDF8FF);
+        SDL_RenderDrawRect(sdl_, &tbar);
+        drawText(bx2 + 12, by2 + 9, "TP -> " + label + "  (DPAD: CYCLE | START/A: GO | B: CANCEL)", 2, 0x38BDF8FF);
+    } else if (p->tpTimer > 0.0f) {
+        const Tower* dest = game.findTowerById(p->tpTargetTowerId);
+        std::string label = dest ? Game::towerLabel(*dest) : "TOWER";
+        int bx2 = winW / 2 - 140;
+        int by2 = hy - 44;
+        SDL_Rect tbar{bx2, by2, 280, 34};
+        setColor(0x0F172AF0);
+        SDL_RenderFillRect(sdl_, &tbar);
+        setColor(0x38BDF8FF);
+        SDL_RenderDrawRect(sdl_, &tbar);
+        drawBar(bx2 + 10, by2 + 20, 260, 8, 1.0f - (p->tpTimer / 2.5f), 0x38BDF8FF);
+        drawText(bx2 + 10, by2 + 4, "TP TO " + label + "...", 2, 0x38BDF8FF);
     }
 
     // Shop quick-buy hint
@@ -603,10 +635,17 @@ void Renderer::renderMinimap(const Game& game, int winW, int winH) {
     SDL_RenderDrawLine(sdl_, mx + size - 14, my + size - 14, mx + size - 14, my + 14);
 
     // Towers
+    const Champion* pHud = game.player();
     for (const auto& t : game.towers()) {
         if (!t.alive) continue;
         int x = mx + static_cast<int>(t.pos.x * s);
         int y = my + static_cast<int>(t.pos.y * s);
+        bool tpTarget = pHud && (pHud->tpSelecting || pHud->tpTimer > 0.0f) && pHud->tpTargetTowerId == t.id;
+        if (tpTarget) {
+            setColor(0xFACC15FF);
+            SDL_Rect hi{x - 5, y - 5, 10, 10};
+            SDL_RenderDrawRect(sdl_, &hi);
+        }
         setColor(t.team == Team::Blue ? 0x3B82F6FF : 0xEF4444FF);
         SDL_Rect r{x - 3, y - 3, 6, 6};
         SDL_RenderFillRect(sdl_, &r);
