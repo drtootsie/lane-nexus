@@ -34,4 +34,4 @@ A living backlog of League of Legends and Dota 2 mechanics to implement incremen
 - [x] **Match Scoreboard (`Start` / `Tab`):** Live 4v4 K/D/A, CS, and Gold modal overlay.
 - [x] **Hades-Style Level-Up Boons (Lvl 6 / 11 / 16):** 1-of-3 gamepad augment draft (*Chain Lightning AA*, *Vampiric Abilities*, *Cooldown Dash*).
 - [x] **Nemesis Rival System (*Shadow of War*):** An enemy AI who kills you becomes a crowned Nemesis with a bonus gold bounty until avenged.
-- [ ] **Multi-Kill & MVP Callouts (*Overwatch* / *Smash*):** *DOUBLE KILL!*, *TRIPLE KILL!*, *RAMPAGE!* announcer banners + end-of-match MVP stat line.
+- [x] **Multi-Kill & MVP Callouts (*Overwatch* / *Smash*):** *DOUBLE KILL!*, *TRIPLE KILL!*, *RAMPAGE!* announcer banners + end-of-match MVP stat line.

@@ -34,8 +34,10 @@ public:
     const std::vector<Ward>& wards() const { return wards_; }
     const std::vector<Achievement>& achievements() const { return achievements_; }
     const std::vector<AchievementToast>& toasts() const { return toasts_; }
+    const std::vector<AnnouncerBanner>& banners() const { return banners_; }
     const std::vector<LightningArc>& lightningArcs() const { return lightningArcs_; }
     const CareerStats& career() const { return career_; }
+    const MvpSummary& lastMatchMvp() const { return lastMatchMvp_; }
     bool scoreboardOpen() const { return scoreboardOpen_; }
     int lastMatchXpEarned() const { return lastMatchXpEarned_; }
     int unlockedAchievementCount() const;
@@ -112,6 +114,7 @@ private:
     void saveAchievements() const;
     void loadCareer();
     void saveCareer() const;
+    MvpSummary computeMvp(Team winningTeam) const;
     void recordMatchEnd(bool victory);
     void unlockAchievement(const std::string& id);
 
@@ -139,6 +142,7 @@ private:
     std::string savePath_;
     std::string careerPath_;
     CareerStats career_;
+    MvpSummary lastMatchMvp_;
 
     std::vector<Champion> champions_;
     std::vector<Minion> minions_;
@@ -151,6 +155,7 @@ private:
     std::vector<Ward> wards_;
     std::vector<Achievement> achievements_;
     std::vector<AchievementToast> toasts_;
+    std::vector<AnnouncerBanner> banners_;
     std::vector<LightningArc> lightningArcs_;
 };
 
