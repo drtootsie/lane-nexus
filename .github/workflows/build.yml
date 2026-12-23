@@ -31,6 +31,7 @@ jobs:
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j
       - uses: actions/upload-artifact@v4
         with:
+          retention-days: 3
           name: lane-nexus-linux
           path: build/lane_nexus
 
@@ -44,6 +45,7 @@ jobs:
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j
       - uses: actions/upload-artifact@v4
         with:
+          retention-days: 3
           name: lane-nexus-linux-arm64
           path: build/lane_nexus
 
@@ -65,6 +67,7 @@ jobs:
           Copy-Item C:\sdl2\SDL2-2.30.10\lib\x64\SDL2.dll build\Release\
       - uses: actions/upload-artifact@v4
         with:
+          retention-days: 3
           name: lane-nexus-windows
           path: build/Release/
 
@@ -105,5 +108,6 @@ jobs:
           & $makeappx pack /d staging /p lane_nexus.appx /o
       - uses: actions/upload-artifact@v4
         with:
+          retention-days: 3
           name: lane-nexus-xbox-uwp
           path: lane_nexus.appx
