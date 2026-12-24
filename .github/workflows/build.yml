@@ -24,12 +24,12 @@ jobs:
   build-linux:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install SDL2
         run: sudo apt-get update && sudo apt-get install -y cmake pkg-config libsdl2-dev
       - name: Configure & Build
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           retention-days: 3
           name: lane-nexus-linux
@@ -38,7 +38,7 @@ jobs:
   build-linux-arm64:
     runs-on: ubuntu-24.04-arm
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install SDL2
         run: sudo apt-get update && sudo apt-get install -y cmake pkg-config libsdl2-dev zip
       - name: Configure & Build
@@ -53,12 +53,12 @@ jobs:
           cp build/lane_nexus portmaster-dist/lanenexus/lane_nexus.aarch64
           chmod +x portmaster-dist/lanenexus/lane_nexus.aarch64
           (cd portmaster-dist && zip -r ../lane-nexus-portmaster-aarch64.zip .)
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           retention-days: 3
           name: lane-nexus-linux-arm64
           path: build/lane_nexus
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           retention-days: 3
           name: lane-nexus-portmaster-aarch64
@@ -68,7 +68,7 @@ jobs:
     if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))) || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Download SDL2 Dev (VC)
         shell: pwsh
         run: |
@@ -80,7 +80,7 @@ jobs:
           cmake -B build -DSDL2_DIR=C:\sdl2\SDL2-2.30.10\cmake
           cmake --build build --config Release
           Copy-Item C:\sdl2\SDL2-2.30.10\lib\x64\SDL2.dll build\Release\
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           retention-days: 3
           name: lane-nexus-windows
@@ -90,7 +90,7 @@ jobs:
     if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))) || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Setup vcpkg (x64-uwp)
         uses: lukka/run-vcpkg@v11
         with:
@@ -121,7 +121,7 @@ jobs:
           Copy-Item -Recurse uwp\Assets staging\Assets
           $makeappx = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\makeappx.exe" | Select-Object -Last 1 -ExpandProperty FullName
           & $makeappx pack /d staging /p lane_nexus.appx /o
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           retention-days: 3
           name: lane-nexus-xbox-uwp
