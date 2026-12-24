@@ -1,4 +1,5 @@
 #include "Renderer.hpp"
+#include "HudLayout.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -545,8 +546,10 @@ void Renderer::renderHud(const Game& game, int winW, int winH) {
     const Champion* p = game.player();
     if (!p) return;
 
-    // Top scoreboard bar
-    SDL_Rect topBar{winW / 2 - 260, 10, 520, 40};
+    const HudBarLayout hud = computeHudBarLayout(winW, winH);
+
+    // Top scoreboard bar (within 10-foot TV safe zone)
+    SDL_Rect topBar{hud.topBarX, hud.topBarY, hud.topBarW, hud.topBarH};
     setColor(0x0F172AD9);
     SDL_RenderFillRect(sdl_, &topBar);
     setColor(0x334155FF);
@@ -557,12 +560,12 @@ void Renderer::renderHud(const Game& game, int winW, int winH) {
     char buf[128];
     std::snprintf(buf, sizeof(buf), "BLUE %d - %d RED   %02d:%02d   CS:%d   GOLD:%d",
                   game.blueKills(), game.redKills(), mins, secs, p->cs, p->gold);
-    drawText(winW / 2 - 240, 22, buf, 2, 0xF8FAFCFF);
+    drawText(hud.topBarX + 20, hud.topBarY + 12, buf, 2, 0xF8FAFCFF);
 
-    // Bottom Ability + Stats HUD
-    int hudW = 772, hudH = 96;
-    int hx = winW / 2 - hudW / 2;
-    int hy = winH - hudH - 12;
+    // Bottom Ability + Stats HUD (within 10-foot TV safe zone)
+    int hudW = hud.bottomHudW, hudH = hud.bottomHudH;
+    int hx = hud.bottomHudX;
+    int hy = hud.bottomHudY;
     SDL_Rect hudBox{hx, hy, hudW, hudH};
     setColor(0x0F172AE6);
     SDL_RenderFillRect(sdl_, &hudBox);
@@ -594,7 +597,7 @@ void Renderer::renderHud(const Game& game, int winW, int winH) {
         const int bw = 460;
         const int bh = 74;
         const int bx = winW / 2 - bw / 2;
-        const int by = 56;
+        const int by = hud.topBarY + hud.topBarH + 6;
         SDL_Rect bbox{bx, by, bw, bh};
         setColor(0x0B1320F2);
         SDL_RenderFillRect(sdl_, &bbox);
@@ -615,7 +618,7 @@ void Renderer::renderHud(const Game& game, int winW, int winH) {
     if (!game.toasts().empty()) {
         const auto& toast = game.toasts().front();
         int tx = winW / 2 - 190;
-        int ty = hasBanner ? 138 : 56;
+        int ty = hasBanner ? (hud.topBarY + hud.topBarH + 88) : (hud.topBarY + hud.topBarH + 6);
         SDL_Rect tbox{tx, ty, 380, 52};
         setColor(0x0F172AF0);
         SDL_RenderFillRect(sdl_, &tbox);
@@ -794,9 +797,11 @@ void Renderer::renderHud(const Game& game, int winW, int winH) {
 }
 
 void Renderer::renderMinimap(const Game& game, int winW, int winH) {
-    const int size = 180;
-    const int mx = winW - size - 14;
-    const int my = winH - size - 14;
+    const MinimapLayout mm = computeMinimapLayout(winW, winH);
+    const int size = mm.size;
+    const int mx = mm.x;
+    const int my = mm.y;
+    const int pad = mm.lanePad;
 
     SDL_Rect bg{mx, my, size, size};
     setColor(0x0B1320E6);
@@ -808,26 +813,27 @@ void Renderer::renderMinimap(const Game& game, int winW, int winH) {
 
     // Lanes on minimap
     setColor(0x334155FF);
-    SDL_RenderDrawLine(sdl_, mx + 14, my + size - 14, mx + 14, my + 14);
-    SDL_RenderDrawLine(sdl_, mx + 14, my + 14, mx + size - 14, my + 14);
-    SDL_RenderDrawLine(sdl_, mx + 14, my + size - 14, mx + size - 14, my + 14);
-    SDL_RenderDrawLine(sdl_, mx + 14, my + size - 14, mx + size - 14, my + size - 14);
-    SDL_RenderDrawLine(sdl_, mx + size - 14, my + size - 14, mx + size - 14, my + 14);
+    SDL_RenderDrawLine(sdl_, mx + pad, my + size - pad, mx + pad, my + pad);
+    SDL_RenderDrawLine(sdl_, mx + pad, my + pad, mx + size - pad, my + pad);
+    SDL_RenderDrawLine(sdl_, mx + pad, my + size - pad, mx + size - pad, my + pad);
+    SDL_RenderDrawLine(sdl_, mx + pad, my + size - pad, mx + size - pad, my + size - pad);
+    SDL_RenderDrawLine(sdl_, mx + size - pad, my + size - pad, mx + size - pad, my + pad);
 
     // Towers
     const Champion* pHud = game.player();
     for (const auto& t : game.towers()) {
         if (!t.alive) continue;
-        int x = mx + static_cast<int>(t.pos.x * s);
-        int y = my + static_cast<int>(t.pos.y * s);
+        int x = std::clamp(mx + static_cast<int>(t.pos.x * s), mx + 2, mx + size - 3);
+        int y = std::clamp(my + static_cast<int>(t.pos.y * s), my + 2, my + size - 3);
         bool tpTarget = pHud && (pHud->tpSelecting || pHud->tpTimer > 0.0f) && pHud->tpTargetTowerId == t.id;
         if (tpTarget) {
             setColor(0xFACC15FF);
-            SDL_Rect hi{x - 5, y - 5, 10, 10};
+            int th = mm.towerHalf + 2;
+            SDL_Rect hi{x - th, y - th, th * 2, th * 2};
             SDL_RenderDrawRect(sdl_, &hi);
         }
         setColor(t.team == Team::Blue ? 0x3B82F6FF : 0xEF4444FF);
-        SDL_Rect r{x - 3, y - 3, 6, 6};
+        SDL_Rect r{x - mm.towerHalf, y - mm.towerHalf, mm.towerHalf * 2, mm.towerHalf * 2};
         SDL_RenderFillRect(sdl_, &r);
     }
 
@@ -835,8 +841,8 @@ void Renderer::renderMinimap(const Game& game, int winW, int winH) {
     for (const auto& m : game.minions()) {
         if (!m.alive) continue;
         if (m.team != Team::Blue && !game.isVisibleToTeam(m.pos, Team::Blue)) continue;
-        int x = mx + static_cast<int>(m.pos.x * s);
-        int y = my + static_cast<int>(m.pos.y * s);
+        int x = std::clamp(mx + static_cast<int>(m.pos.x * s), mx + 1, mx + size - 2);
+        int y = std::clamp(my + static_cast<int>(m.pos.y * s), my + 1, my + size - 2);
         setColor(m.team == Team::Blue ? 0x93C5FDFF : 0xFCA5A5FF);
         SDL_RenderDrawPoint(sdl_, x, y);
     }
@@ -844,76 +850,85 @@ void Renderer::renderMinimap(const Game& game, int winW, int winH) {
     // Jungle camps on minimap
     for (const auto& j : game.jungle()) {
         if (!j.alive) continue;
-        int x = mx + static_cast<int>(j.pos.x * s);
-        int y = my + static_cast<int>(j.pos.y * s);
+        int x = std::clamp(mx + static_cast<int>(j.pos.x * s), mx + mm.jungleRadius, mx + size - mm.jungleRadius);
+        int y = std::clamp(my + static_cast<int>(j.pos.y * s), my + mm.jungleRadius, my + size - mm.jungleRadius);
         setColor(0xFBBF24FF);
-        fillCircle(x, y, 3);
+        fillCircle(x, y, mm.jungleRadius);
     }
 
     // Allied Wards on minimap
     for (const auto& w : game.wards()) {
         if (w.team != Team::Blue || w.timer <= 0.0f) continue;
-        int x = mx + static_cast<int>(w.pos.x * s);
-        int y = my + static_cast<int>(w.pos.y * s);
+        int x = std::clamp(mx + static_cast<int>(w.pos.x * s), mx + mm.wardRadius, mx + size - mm.wardRadius);
+        int y = std::clamp(my + static_cast<int>(w.pos.y * s), my + mm.wardRadius, my + size - mm.wardRadius);
         setColor(0x4ADE80FF);
-        fillCircle(x, y, 3);
+        fillCircle(x, y, mm.wardRadius);
     }
 
-    // Champions
+    // Champions (scaled icons with dark outline for 5v5 readability)
     for (const auto& c : game.champions()) {
-        if (!c.alive) continue;
+        int r = c.isPlayer ? mm.playerRadius : mm.champRadius;
+        int x = std::clamp(mx + static_cast<int>(c.pos.x * s), mx + r + 1, mx + size - r - 1);
+        int y = std::clamp(my + static_cast<int>(c.pos.y * s), my + r + 1, my + size - r - 1);
+
+        if (!c.alive) {
+            if (c.team == Team::Blue) {
+                setColor(0x64748BFF);
+                drawCircle(x, y, std::max(3, r - 1));
+            }
+            continue;
+        }
         if (c.team != Team::Blue && (c.stealthed || !game.isVisibleToTeam(c.pos, Team::Blue))) continue;
-        int x = mx + static_cast<int>(c.pos.x * s);
-        int y = my + static_cast<int>(c.pos.y * s);
+
+        setColor(0x0B1320FF);
+        fillCircle(x, y, r + 1);
         setColor(c.isPlayer ? 0xFACC15FF : (c.team == Team::Blue ? 0x38BDF8FF : 0xF87171FF));
-        fillCircle(x, y, c.isPlayer ? 5 : 4);
+        fillCircle(x, y, r);
         if (c.isNemesis) {
             setColor(0xFACC15FF);
-            drawCircle(x, y, 7);
+            drawCircle(x, y, mm.nemesisRadius);
         }
     }
 }
 
 void Renderer::renderScoreboard(const Game& game, int winW, int winH) {
-    const int w = 780;
-    const int h = 410;
-    const int sx = (winW - w) / 2;
-    const int sy = (winH - h) / 2 - 20;
+    int blueCount = 0;
+    int redCount = 0;
+    for (const auto& c : game.champions()) {
+        if (c.team == Team::Blue) blueCount++;
+        else if (c.team == Team::Red) redCount++;
+    }
 
-    SDL_Rect bg{sx, sy, w, h};
+    const ScoreboardLayout sb = computeScoreboardLayout(winW, winH, blueCount, redCount);
+
+    SDL_Rect bg{sb.x, sb.y, sb.w, sb.h};
     setColor(0x0B1320F2);
     SDL_RenderFillRect(sdl_, &bg);
     setColor(0x38BDF8FF);
     SDL_RenderDrawRect(sdl_, &bg);
 
-    drawText(sx + 20, sy + 16,
+    drawText(sb.x + 20, sb.y + 14,
              "SCOREBOARD   BLUE " + std::to_string(game.blueKills()) +
                  " - " + std::to_string(game.redKills()) + " RED",
              3, 0xFFFFFFFF);
-    drawText(sx + w - 210, sy + 20, "TAB/START: CLOSE", 2, 0x94A3B8FF);
+    drawText(sb.x + sb.w - 210, sb.y + 18, "TAB/START: CLOSE", 2, 0x94A3B8FF);
 
-    // Column headers
-    const int colName = sx + 22;
-    const int colLane = sx + 230;
-    const int colLvl  = sx + 320;
-    const int colKda  = sx + 400;
-    const int colCs   = sx + 560;
-    const int colGold = sx + 645;
-
-    const int headerY = sy + 56;
-    drawText(colName, headerY, "CHAMPION", 2, 0x94A3B8FF);
-    drawText(colLane, headerY, "ROLE", 2, 0x94A3B8FF);
-    drawText(colLvl,  headerY, "LVL", 2, 0x94A3B8FF);
-    drawText(colKda,  headerY, "K / D / A", 2, 0x94A3B8FF);
-    drawText(colCs,   headerY, "CS", 2, 0x94A3B8FF);
-    drawText(colGold, headerY, "GOLD", 2, 0x94A3B8FF);
+    drawText(sb.colName,   sb.headerY, "CHAMPION",  2, 0x94A3B8FF);
+    drawText(sb.colLane,   sb.headerY, "ROLE",      2, 0x94A3B8FF);
+    drawText(sb.colLvl,    sb.headerY, "LVL",       2, 0x94A3B8FF);
+    drawText(sb.colKda,    sb.headerY, "K / D / A", 2, 0x94A3B8FF);
+    drawText(sb.colCs,     sb.headerY, "CS",        2, 0x94A3B8FF);
+    drawText(sb.colGold,   sb.headerY, "GOLD",      2, 0x94A3B8FF);
+    drawText(sb.colStatus, sb.headerY, "STATUS",    2, 0x94A3B8FF);
 
     auto drawTeamBlock = [&](Team team, int startY, const char* title, uint32_t titleCol) {
-        drawText(sx + 22, startY, title, 2, titleCol);
-        int rowY = startY + 24;
+        drawText(sb.x + 22, startY, title, 2, titleCol);
+        int rowY = startY + 22;
         for (const auto& c : game.champions()) {
             if (c.team != team) continue;
-            SDL_Rect rowBg{sx + 16, rowY - 4, w - 32, 30};
+            if (rowY + sb.rowHeight > sb.y + sb.h - 4) break;
+
+            SDL_Rect rowBg{sb.x + 16, rowY - 3, sb.w - 32, sb.rowHeight};
             setColor(c.isPlayer ? 0x1E3A8ACC : (team == Team::Blue ? 0x0F172ACC : 0x1F1218CC));
             SDL_RenderFillRect(sdl_, &rowBg);
             setColor(c.isPlayer ? 0xFACC15FF : 0x334155FF);
@@ -922,26 +937,25 @@ void Renderer::renderScoreboard(const Game& game, int winW, int winH) {
             uint32_t rowCol = c.isPlayer ? 0xFACC15FF : (c.alive ? 0xE2E8F0FF : 0x94A3B8FF);
             std::string cname = c.name;
             if (c.isNemesis) cname += " NEMESIS";
-            if (!c.alive) cname += " DEAD";
-            std::string role = c.isJungler ? "JG"
-                : (c.assignedLane == Lane::Top ? "TOP"
-                : (c.assignedLane == Lane::Mid ? "MID" : "BOT"));
-            std::string kda = std::to_string(c.kills) + " / " +
-                              std::to_string(c.deaths) + " / " +
-                              std::to_string(c.assists);
+            std::string role = championRoleLabel(c);
+            std::string kda = formatKda(c.kills, c.deaths, c.assists);
+            std::string status = formatRespawnStatus(c.alive, c.respawnTimer);
+            uint32_t statusCol = c.alive ? 0x4ADE80FF : 0xF87171FF;
 
-            drawText(colName, rowY + 4, cname, 2, rowCol);
-            drawText(colLane, rowY + 4, role, 2, 0x94A3B8FF);
-            drawText(colLvl,  rowY + 4, std::to_string(c.level), 2, 0x38BDF8FF);
-            drawText(colKda,  rowY + 4, kda, 2, rowCol);
-            drawText(colCs,   rowY + 4, std::to_string(c.cs), 2, 0xCBD5E1FF);
-            drawText(colGold, rowY + 4, std::to_string(c.gold) + "G", 2, 0xFACC15FF);
-            rowY += 34;
+            int textY = rowY + std::max(2, (sb.rowHeight - 14) / 2);
+            drawText(sb.colName,   textY, cname, 2, rowCol);
+            drawText(sb.colLane,   textY, role, 2, 0x94A3B8FF);
+            drawText(sb.colLvl,    textY, std::to_string(c.level), 2, 0x38BDF8FF);
+            drawText(sb.colKda,    textY, kda, 2, rowCol);
+            drawText(sb.colCs,     textY, std::to_string(c.cs), 2, 0xCBD5E1FF);
+            drawText(sb.colGold,   textY, std::to_string(c.gold) + "G", 2, 0xFACC15FF);
+            drawText(sb.colStatus, textY, status, 2, statusCol);
+            rowY += sb.rowStep;
         }
     };
 
-    drawTeamBlock(Team::Blue, sy + 84, "BLUE TEAM", 0x38BDF8FF);
-    drawTeamBlock(Team::Red, sy + 246, "RED TEAM", 0xF87171FF);
+    drawTeamBlock(Team::Blue, sb.blueHeaderY, "BLUE TEAM", 0x38BDF8FF);
+    drawTeamBlock(Team::Red,  sb.redHeaderY,  "RED TEAM",  0xF87171FF);
 }
 
 void Renderer::renderBoonDraft(const Game& game, int winW, int winH) {
