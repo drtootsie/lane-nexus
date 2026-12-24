@@ -28,6 +28,27 @@ struct Vec2 {
 
 inline float dist(Vec2 a, Vec2 b) { return (a - b).len(); }
 
+/**
+ * Applies a radial deadzone to a normalized [-1, 1] analog stick vector and
+ * smoothly rescales the active range [deadzone, 1] back to [0, 1].
+ */
+inline Vec2 applyStickDeadzone(Vec2 raw, float deadzone = 0.15f) {
+    float len = raw.len();
+    if (len < deadzone || len <= 0.0001f) {
+        return {0.0f, 0.0f};
+    }
+    float denom = 1.0f - deadzone;
+    float scaled = denom > 0.0001f ? (len - deadzone) / denom : 1.0f;
+    if (scaled > 1.0f) scaled = 1.0f;
+    return raw * (scaled / len);
+}
+
+struct RumbleRequest {
+    float lowFreq = 0.0f;
+    float highFreq = 0.0f;
+    uint32_t durationMs = 0;
+};
+
 enum class Team : uint8_t { Blue = 0, Red = 1, Neutral = 2 };
 enum class Lane : uint8_t { Top = 0, Mid = 1, Bot = 2 };
 enum class ChampClass : uint8_t {
@@ -52,6 +73,7 @@ struct Tower {
     float attackDamage = 95.0f;
     float attackCooldown = 0.0f;
     int currentTargetId = -1;
+    float hitFlashTimer = 0.0f;
     bool alive = true;
 };
 
@@ -71,6 +93,7 @@ struct Minion {
     float attackRange = 55.0f;
     float attackCooldown = 0.0f;
     size_t waypointIdx = 0;
+    float hitFlashTimer = 0.0f;
     bool alive = true;
 };
 
@@ -85,6 +108,7 @@ struct JungleCamp {
     float attackDamage = 38.0f;
     float attackCooldown = 0.0f;
     float respawnTimer = 0.0f;
+    float hitFlashTimer = 0.0f;
     bool alive = true;
 };
 
@@ -157,6 +181,7 @@ struct Champion {
     bool tpSelecting = false;
     int tpTargetTowerId = -1;
     float respawnTimer = 0.0f;
+    float hitFlashTimer = 0.0f;
     bool alive = true;
     bool inBrush = false;
     bool stealthed = false;
@@ -230,6 +255,7 @@ struct Projectile {
     bool isUlt = false;
     bool canDeny = false;
     bool isAutoAttack = false;
+    bool isCrit = false;
     uint32_t color = 0x38BDF8FF;
     std::vector<int> hitIds;
 };
@@ -279,6 +305,7 @@ struct AchievementToast {
     std::string title;
     std::string desc;
     float timer = 4.0f;
+    float maxTimer = 4.0f;
 };
 
 struct AnnouncerBanner {
@@ -365,6 +392,10 @@ struct InputState {
     bool scoreboardToggle = false;
     int boonCycle = 0; // -1 prev boon, +1 next boon
     bool boonConfirm = false;
+    bool pauseToggle = false;
+    int menuCycle = 0; // -1 prev/up, +1 next/down
+    bool menuConfirm = false;
+    bool menuBack = false;
 };
 
 } // namespace ln

@@ -15,13 +15,13 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
     return SDL_WinRTRunApp(SDL_main, nullptr);
 }
 #endif
+#include <algorithm>
 #include <cmath>
 
 namespace {
 
-float axisNorm(Sint16 v) {
-    float f = static_cast<float>(v) / 32767.0f;
-    return (std::abs(f) < 0.18f) ? 0.0f : f;
+float rawAxis(Sint16 v) {
+    return std::clamp(static_cast<float>(v) / 32767.0f, -1.0f, 1.0f);
 }
 
 } // namespace
@@ -63,7 +63,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
 
     ln::Game game;
     if (char* pref = SDL_GetPrefPath("LaneNexus", "LaneNexus")) {
-        game.setSavePath(std::string(pref) + "achievements.txt");
+        game.setSavePath(std::string(pref) + "achievements.json");
         SDL_free(pref);
     }
     ln::Renderer renderer(sdl);
@@ -80,6 +80,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
     const double freq = static_cast<double>(SDL_GetPerformanceFrequency());
 
     while (running) {
+        ln::InputState menuEv;
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
             if (ev.type == SDL_QUIT) {
@@ -89,51 +90,107 @@ int main(int /*argc*/, char* /*argv*/[]) {
             } else if (ev.type == SDL_CONTROLLERDEVICEREMOVED && pad) {
                 SDL_GameControllerClose(pad);
                 pad = nullptr;
-            } else if (ev.type == SDL_KEYDOWN) {
-                if (ev.key.keysym.sym == SDLK_F11) {
+            } else if (ev.type == SDL_KEYDOWN && ev.key.repeat == 0) {
+                const auto sym = ev.key.keysym.sym;
+                if (sym == SDLK_F11) {
                     fullscreen = !fullscreen;
                     SDL_SetWindowFullscreen(window, fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
                 }
-                if (game.phase() == ln::GamePhase::ChampSelect) {
-                    if (ev.key.keysym.sym == SDLK_1) game.selectedClass = ln::ChampClass::Vanguard;
-                    if (ev.key.keysym.sym == SDLK_2) game.selectedClass = ln::ChampClass::Arcanist;
-                    if (ev.key.keysym.sym == SDLK_3) game.selectedClass = ln::ChampClass::Ranger;
-                    if (ev.key.keysym.sym == SDLK_4) game.selectedClass = ln::ChampClass::Shadow;
-                    if (ev.key.keysym.sym == SDLK_5) game.selectedClass = ln::ChampClass::Titan;
-                    if (ev.key.keysym.sym == SDLK_6) game.selectedClass = ln::ChampClass::Frost;
-                    if (ev.key.keysym.sym == SDLK_LEFT) {
+                if (game.phase() == ln::GamePhase::Title) {
+                    if (sym == SDLK_UP || sym == SDLK_w || sym == SDLK_LEFT) menuEv.menuCycle = -1;
+                    if (sym == SDLK_DOWN || sym == SDLK_s || sym == SDLK_RIGHT) menuEv.menuCycle = 1;
+                    if (sym == SDLK_RETURN || sym == SDLK_SPACE) menuEv.menuConfirm = true;
+                } else if (game.phase() == ln::GamePhase::ChampSelect) {
+                    if (sym == SDLK_1) game.selectedClass = ln::ChampClass::Vanguard;
+                    if (sym == SDLK_2) game.selectedClass = ln::ChampClass::Arcanist;
+                    if (sym == SDLK_3) game.selectedClass = ln::ChampClass::Ranger;
+                    if (sym == SDLK_4) game.selectedClass = ln::ChampClass::Shadow;
+                    if (sym == SDLK_5) game.selectedClass = ln::ChampClass::Titan;
+                    if (sym == SDLK_6) game.selectedClass = ln::ChampClass::Frost;
+                    if (sym == SDLK_LEFT) {
                         game.selectedLane = static_cast<ln::Lane>((static_cast<int>(game.selectedLane) + 2) % 3);
                     }
-                    if (ev.key.keysym.sym == SDLK_RIGHT) {
+                    if (sym == SDLK_RIGHT) {
                         game.selectedLane = static_cast<ln::Lane>((static_cast<int>(game.selectedLane) + 1) % 3);
                     }
-                    if (ev.key.keysym.sym == SDLK_RETURN || ev.key.keysym.sym == SDLK_SPACE) {
-                        game.startMatch(game.selectedClass, game.selectedLane);
+                    if (sym == SDLK_m) {
+                        game.selectedMode = (game.selectedMode == ln::MatchMode::Mode3v3)
+                                                ? ln::MatchMode::Mode5v5
+                                                : ln::MatchMode::Mode3v3;
+                    }
+                    if (sym == SDLK_ESCAPE) menuEv.menuBack = true;
+                    if (sym == SDLK_RETURN || sym == SDLK_SPACE) {
+                        game.startMatch(game.selectedClass, game.selectedLane, game.selectedMode);
                     }
                 } else if (game.phase() == ln::GamePhase::Victory || game.phase() == ln::GamePhase::Defeat) {
-                    if (ev.key.keysym.sym == SDLK_RETURN) {
-                        game.startMatch(game.selectedClass, game.selectedLane);
+                    if (sym == SDLK_LEFT || sym == SDLK_UP || sym == SDLK_a || sym == SDLK_w) menuEv.menuCycle = -1;
+                    if (sym == SDLK_RIGHT || sym == SDLK_DOWN || sym == SDLK_d || sym == SDLK_s) menuEv.menuCycle = 1;
+                    if (sym == SDLK_RETURN || sym == SDLK_SPACE) menuEv.menuConfirm = true;
+                } else if (game.phase() == ln::GamePhase::Playing) {
+                    if (game.pauseOpen()) {
+                        if (sym == SDLK_UP || sym == SDLK_w) menuEv.menuCycle = -1;
+                        if (sym == SDLK_DOWN || sym == SDLK_s) menuEv.menuCycle = 1;
+                        if (sym == SDLK_RETURN || sym == SDLK_SPACE) menuEv.menuConfirm = true;
+                        if (sym == SDLK_ESCAPE) menuEv.menuBack = true;
+                    } else if (sym == SDLK_ESCAPE) {
+                        const auto* cur = game.player();
+                        if (!(cur && (cur->shopOpen || cur->tpSelecting || cur->boonDraftOpen)) &&
+                            !game.scoreboardOpen()) {
+                            menuEv.pauseToggle = true;
+                        }
                     }
                 }
             } else if (ev.type == SDL_CONTROLLERBUTTONDOWN) {
-                if (game.phase() == ln::GamePhase::ChampSelect) {
-                    if (ev.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_LEFT) {
+                const auto btn = ev.cbutton.button;
+                if (game.phase() == ln::GamePhase::Title) {
+                    if (btn == SDL_CONTROLLER_BUTTON_DPAD_UP || btn == SDL_CONTROLLER_BUTTON_DPAD_LEFT) {
+                        menuEv.menuCycle = -1;
+                    }
+                    if (btn == SDL_CONTROLLER_BUTTON_DPAD_DOWN || btn == SDL_CONTROLLER_BUTTON_DPAD_RIGHT) {
+                        menuEv.menuCycle = 1;
+                    }
+                    if (btn == SDL_CONTROLLER_BUTTON_A || btn == SDL_CONTROLLER_BUTTON_START) {
+                        menuEv.menuConfirm = true;
+                    }
+                } else if (game.phase() == ln::GamePhase::ChampSelect) {
+                    if (btn == SDL_CONTROLLER_BUTTON_DPAD_LEFT) {
                         game.selectedClass = static_cast<ln::ChampClass>((static_cast<int>(game.selectedClass) + 5) % 6);
                     }
-                    if (ev.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_RIGHT) {
+                    if (btn == SDL_CONTROLLER_BUTTON_DPAD_RIGHT) {
                         game.selectedClass = static_cast<ln::ChampClass>((static_cast<int>(game.selectedClass) + 1) % 6);
                     }
-                    if (ev.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_UP ||
-                        ev.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_DOWN) {
+                    if (btn == SDL_CONTROLLER_BUTTON_DPAD_UP || btn == SDL_CONTROLLER_BUTTON_DPAD_DOWN) {
                         game.selectedLane = static_cast<ln::Lane>((static_cast<int>(game.selectedLane) + 1) % 3);
                     }
-                    if (ev.cbutton.button == SDL_CONTROLLER_BUTTON_A ||
-                        ev.cbutton.button == SDL_CONTROLLER_BUTTON_START) {
-                        game.startMatch(game.selectedClass, game.selectedLane);
+                    if (btn == SDL_CONTROLLER_BUTTON_LEFTSHOULDER || btn == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) {
+                        game.selectedMode = (game.selectedMode == ln::MatchMode::Mode3v3)
+                                                ? ln::MatchMode::Mode5v5
+                                                : ln::MatchMode::Mode3v3;
+                    }
+                    if (btn == SDL_CONTROLLER_BUTTON_B) menuEv.menuBack = true;
+                    if (btn == SDL_CONTROLLER_BUTTON_A || btn == SDL_CONTROLLER_BUTTON_START) {
+                        game.startMatch(game.selectedClass, game.selectedLane, game.selectedMode);
                     }
                 } else if (game.phase() == ln::GamePhase::Victory || game.phase() == ln::GamePhase::Defeat) {
-                    if (ev.cbutton.button == SDL_CONTROLLER_BUTTON_A) {
-                        game.startMatch(game.selectedClass, game.selectedLane);
+                    if (btn == SDL_CONTROLLER_BUTTON_DPAD_LEFT || btn == SDL_CONTROLLER_BUTTON_DPAD_UP) {
+                        menuEv.menuCycle = -1;
+                    }
+                    if (btn == SDL_CONTROLLER_BUTTON_DPAD_RIGHT || btn == SDL_CONTROLLER_BUTTON_DPAD_DOWN) {
+                        menuEv.menuCycle = 1;
+                    }
+                    if (btn == SDL_CONTROLLER_BUTTON_A || btn == SDL_CONTROLLER_BUTTON_START) {
+                        menuEv.menuConfirm = true;
+                    }
+                } else if (game.phase() == ln::GamePhase::Playing) {
+                    if (game.pauseOpen()) {
+                        if (btn == SDL_CONTROLLER_BUTTON_DPAD_UP) menuEv.menuCycle = -1;
+                        if (btn == SDL_CONTROLLER_BUTTON_DPAD_DOWN) menuEv.menuCycle = 1;
+                        if (btn == SDL_CONTROLLER_BUTTON_A) menuEv.menuConfirm = true;
+                        if (btn == SDL_CONTROLLER_BUTTON_B || btn == SDL_CONTROLLER_BUTTON_START) {
+                            menuEv.menuBack = true;
+                        }
+                    } else if (btn == SDL_CONTROLLER_BUTTON_START) {
+                        menuEv.pauseToggle = true;
                     }
                 }
             }
@@ -187,14 +244,18 @@ int main(int /*argc*/, char* /*argv*/[]) {
         bool dpadLeft = false, dpadRight = false;
 
         if (pad) {
-            float lx = axisNorm(SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTX));
-            float ly = axisNorm(SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTY));
-            if (lx != 0.0f || ly != 0.0f) input.move = {lx, ly};
+            ln::Vec2 leftStick = ln::applyStickDeadzone(
+                {rawAxis(SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTX)),
+                 rawAxis(SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTY))},
+                0.15f);
+            if (leftStick.x != 0.0f || leftStick.y != 0.0f) input.move = leftStick;
 
-            float rx = axisNorm(SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_RIGHTX));
-            float ry = axisNorm(SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_RIGHTY));
-            if (rx != 0.0f || ry != 0.0f) {
-                input.aim = {rx, ry};
+            ln::Vec2 rightStick = ln::applyStickDeadzone(
+                {rawAxis(SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_RIGHTX)),
+                 rawAxis(SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_RIGHTY))},
+                0.15f);
+            if (rightStick.x != 0.0f || rightStick.y != 0.0f) {
+                input.aim = rightStick;
                 input.hasAim = true;
             }
 
@@ -227,12 +288,16 @@ int main(int /*argc*/, char* /*argv*/[]) {
         input.tp = (game.phase() == ln::GamePhase::Playing) && tpBtn && !prevTp;
         prevTp = tpBtn;
 
-        bool sbBtn = kb[SDL_SCANCODE_TAB] ||
-                     (pad && SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_START));
+        bool sbBtn = kb[SDL_SCANCODE_TAB];
         bool sbEsc = game.scoreboardOpen() && kb[SDL_SCANCODE_ESCAPE];
-        input.scoreboardToggle = (game.phase() == ln::GamePhase::Playing) &&
+        input.scoreboardToggle = (game.phase() == ln::GamePhase::Playing) && !game.pauseOpen() &&
                                  ((sbBtn && !prevScoreboard) || sbEsc);
         prevScoreboard = sbBtn;
+
+        input.pauseToggle = menuEv.pauseToggle;
+        input.menuCycle = menuEv.menuCycle;
+        input.menuConfirm = menuEv.menuConfirm;
+        input.menuBack = menuEv.menuBack;
 
         const auto* curPlayer = game.player();
         bool shopEsc = curPlayer && curPlayer->shopOpen && kb[SDL_SCANCODE_ESCAPE];
@@ -332,6 +397,14 @@ int main(int /*argc*/, char* /*argv*/[]) {
         }
 
         game.update(dt, input);
+        if (pad) {
+            ln::RumbleRequest rumble = game.consumeRumble();
+            if (rumble.durationMs > 0) {
+                Uint16 low = static_cast<Uint16>(std::clamp(rumble.lowFreq, 0.0f, 1.0f) * 65535.0f);
+                Uint16 high = static_cast<Uint16>(std::clamp(rumble.highFreq, 0.0f, 1.0f) * 65535.0f);
+                SDL_GameControllerRumble(pad, low, high, rumble.durationMs);
+            }
+        }
         renderer.render(game, winW, winH);
     }
 

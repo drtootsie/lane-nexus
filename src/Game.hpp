@@ -8,10 +8,17 @@
 namespace ln {
 
 enum class GamePhase : uint8_t {
-    ChampSelect = 0,
-    Playing = 1,
-    Victory = 2,
-    Defeat = 3
+    Title = 0,
+    ChampSelect = 1,
+    Playing = 2,
+    Victory = 3,
+    Defeat = 4
+};
+
+enum class MatchMode : uint8_t {
+    Mode3v3 = 0,
+    Mode5v5 = 1,
+    Mode4v4 = 2
 };
 
 class Game {
@@ -19,9 +26,16 @@ public:
     Game();
 
     void startMatch(ChampClass playerClass, Lane playerLane);
+    void startMatch(ChampClass playerClass, Lane playerLane, MatchMode mode);
+    void returnToTitle();
     void update(float dt, const InputState& input);
 
     GamePhase phase() const { return phase_; }
+    MatchMode matchMode() const { return matchMode_; }
+    int titleCursor() const { return titleCursor_; }
+    bool pauseOpen() const { return pauseOpen_; }
+    int pauseCursor() const { return pauseCursor_; }
+    int endCursor() const { return endCursor_; }
     const Map& map() const { return map_; }
     const std::vector<Champion>& champions() const { return champions_; }
     const std::vector<Minion>& minions() const { return minions_; }
@@ -40,6 +54,10 @@ public:
     const MvpSummary& lastMatchMvp() const { return lastMatchMvp_; }
     bool scoreboardOpen() const { return scoreboardOpen_; }
     int lastMatchXpEarned() const { return lastMatchXpEarned_; }
+    float shakeIntensity() const { return shakeIntensity_; }
+    float shakeTimer() const { return shakeTimer_; }
+    const RumbleRequest& pendingRumble() const { return pendingRumble_; }
+    RumbleRequest consumeRumble();
     int unlockedAchievementCount() const;
     void setSavePath(const std::string& path);
     bool isVisibleToTeam(Vec2 pos, Team team) const;
@@ -48,6 +66,8 @@ public:
     Champion* mutablePlayer();
     std::vector<Minion>& mutableMinions() { return minions_; }
     std::vector<Champion>& mutableChampions() { return champions_; }
+    std::vector<JungleCamp>& mutableJungle() { return jungle_; }
+    std::vector<Tower>& mutableTowers() { return towers_; }
     std::vector<int> aliveAlliedTowerIds(Team team) const;
     const Tower* findTowerById(int id) const;
     static std::string towerLabel(const Tower& t);
@@ -67,9 +87,10 @@ public:
     int blueTowersLeft() const;
     int redTowersLeft() const;
 
-    // Champ select state
+    // Champ select & title state
     ChampClass selectedClass = ChampClass::Vanguard;
     Lane selectedLane = Lane::Mid;
+    MatchMode selectedMode = MatchMode::Mode3v3;
 
 private:
     void spawnChampion(bool isPlayer, Team team, Lane lane, ChampClass cls, bool isJungler = false);
@@ -105,6 +126,8 @@ private:
     void applyDamageToJungle(JungleCamp& j, float dmg, int attackerChampId, bool isAbility = false);
     void triggerChainLightning(Champion& caster, Vec2 impactPos, int primaryTargetId, float aaDmg);
     void triggerCooldownDash(Champion& caster);
+    void triggerCameraShake(float intensity, float duration);
+    void triggerRumble(float lowFreq, float highFreq, uint32_t durationMs);
     void applyBoonChoice(Champion& c, BoonId id);
     void updateStealth();
     void awardXpNear(Vec2 pos, Team team, float amount);
@@ -122,7 +145,12 @@ private:
     Vec2 findNearestEnemyTarget(Vec2 pos, Team myTeam, float range) const;
 
     Map map_;
-    GamePhase phase_ = GamePhase::ChampSelect;
+    GamePhase phase_ = GamePhase::Title;
+    MatchMode matchMode_ = MatchMode::Mode4v4;
+    int titleCursor_ = 0;
+    bool pauseOpen_ = false;
+    int pauseCursor_ = 0;
+    int endCursor_ = 0;
     float matchTime_ = 0.0f;
     float waveTimer_ = 2.5f;
     float runeTimer_ = 20.0f;
@@ -139,6 +167,9 @@ private:
     int matchEpicsSlain_ = 0;
     int matchRedTowersDown_ = 0;
     int lastMatchXpEarned_ = 0;
+    float shakeIntensity_ = 0.0f;
+    float shakeTimer_ = 0.0f;
+    RumbleRequest pendingRumble_{};
     std::string savePath_;
     std::string careerPath_;
     CareerStats career_;

@@ -956,6 +956,372 @@ void testFiveVFiveScoreboardAndMinimapSafeZones() {
     assert(ln::championRoleLabel(c) == "JG");
 }
 
+void testStickDeadzoneAndCombatFeedback() {
+    // 1. 15% stick deadzone
+    ln::Vec2 small = ln::applyStickDeadzone({0.10f, 0.10f}, 0.15f); // len ~ 0.1414 < 0.15
+    assert(small.x == 0.0f && small.y == 0.0f);
+
+    ln::Vec2 edge = ln::applyStickDeadzone({0.149f, 0.0f}, 0.15f);
+    assert(edge.x == 0.0f && edge.y == 0.0f);
+
+    ln::Vec2 active = ln::applyStickDeadzone({0.575f, 0.0f}, 0.15f); // (0.575 - 0.15) / 0.85 = 0.5
+    assert(std::abs(active.x - 0.5f) < 0.001f && std::abs(active.y) < 0.001f);
+
+    ln::Vec2 full = ln::applyStickDeadzone({1.0f, 0.0f}, 0.15f);
+    assert(std::abs(full.x - 1.0f) < 0.001f);
+
+    // 2. Hit-flash, camera shake & rumble on crit, ultimate, and tower kill
+    ln::Game game;
+    game.startMatch(ln::ChampClass::Vanguard, ln::Lane::Mid);
+    ln::Champion* player = game.mutablePlayer();
+    assert(player != nullptr);
+
+    ln::Champion* enemy = nullptr;
+    for (auto& c : game.mutableChampions()) {
+        if (c.team == ln::Team::Red) {
+            enemy = &c;
+            break;
+        }
+    }
+    assert(enemy != nullptr);
+
+    // Guarantee 100% crit via 4x Crit Edge items
+    player->items[0].id = ln::ItemId::Crit;
+    player->items[1].id = ln::ItemId::Crit;
+    player->items[2].id = ln::ItemId::Crit;
+    player->items[3].id = ln::ItemId::Crit;
+    player->pos = {1800.0f, 1800.0f};
+    player->aaCooldown = 0.0f;
+    enemy->pos = {1830.0f, 1800.0f};
+    enemy->hp = enemy->maxHp;
+    enemy->stunTimer = 2.0f;
+
+    ln::InputState atk;
+    atk.attack = true;
+    bool critTriggered = false;
+    for (int i = 0; i < 16; ++i) {
+        player->aaCooldown = 0.0f;
+        enemy->hp = enemy->maxHp;
+        game.update(0.01f, atk);
+        assert(enemy->hitFlashTimer > 0.0f);
+        if (game.shakeIntensity() > 0.0f) {
+            critTriggered = true;
+            break;
+        }
+    }
+    assert(critTriggered);
+    assert(game.shakeTimer() > 0.0f);
+    ln::RumbleRequest critRumble = game.consumeRumble();
+    assert(critRumble.durationMs > 0);
+    assert(game.pendingRumble().durationMs == 0);
+
+    // Hit-flash and camera shake decay to 0
+    for (int i = 0; i < 20; ++i) {
+        game.update(0.02f, ln::InputState{});
+    }
+    assert(enemy->hitFlashTimer == 0.0f);
+    assert(game.shakeTimer() == 0.0f);
+    assert(game.shakeIntensity() == 0.0f);
+
+    // Ultimate triggers camera shake + rumble
+    player->cdR = 0.0f;
+    player->mana = player->maxMana;
+    ln::InputState ultIn;
+    ultIn.r = true;
+    game.update(0.01f, ultIn);
+    assert(game.shakeIntensity() > 0.0f);
+    assert(game.shakeTimer() > 0.0f);
+    ln::RumbleRequest ultRumble = game.consumeRumble();
+    assert(ultRumble.durationMs > 0);
+
+    // Let shake expire, then destroy an enemy tower -> triggers shake + rumble
+    for (int i = 0; i < 20; ++i) {
+        game.update(0.02f, ln::InputState{});
+    }
+    assert(game.shakeTimer() == 0.0f);
+
+    const ln::Tower* redTower = nullptr;
+    for (const auto& t : game.towers()) {
+        if (t.team == ln::Team::Red && t.tier == 1) {
+            redTower = &t;
+            break;
+        }
+    }
+    assert(redTower != nullptr);
+    // Clear enemy champions/minions near tower and kill it with a strong AA
+    for (auto& c : game.mutableChampions()) {
+        if (c.team == ln::Team::Red) c.pos = {3400.0f, 3400.0f};
+    }
+    player->pos = {redTower->pos.x - 40.0f, redTower->pos.y};
+    player->attackDamage = 5000.0f;
+    player->aaCooldown = 0.0f;
+    game.update(0.01f, atk);
+    assert(!redTower->alive);
+    assert(game.shakeIntensity() >= 10.0f);
+    assert(game.shakeTimer() > 0.0f);
+    ln::RumbleRequest towerRumble = game.consumeRumble();
+    assert(towerRumble.durationMs >= 200);
+}
+
+void testTitleScreenPauseMenuAndRematchFlow() {
+    // 1. Title screen starts at cursor 0 (3v3)
+    ln::Game game;
+    assert(game.phase() == ln::GamePhase::Title);
+    assert(game.titleCursor() == 0);
+
+    // Cycle to Champion Select (2), confirm, then back out to Title
+    ln::InputState down;
+    down.menuCycle = 1;
+    game.update(0.02f, down);
+    assert(game.titleCursor() == 1);
+    game.update(0.02f, down);
+    assert(game.titleCursor() == 2);
+
+    ln::InputState confirm;
+    confirm.menuConfirm = true;
+    game.update(0.02f, confirm);
+    assert(game.phase() == ln::GamePhase::ChampSelect);
+
+    ln::InputState back;
+    back.menuBack = true;
+    game.update(0.02f, back);
+    assert(game.phase() == ln::GamePhase::Title);
+
+    // Confirm 3v3 Quick Match (wrap back to 0)
+    game.update(0.02f, down);
+    assert(game.titleCursor() == 0);
+    game.update(0.02f, confirm);
+    assert(game.phase() == ln::GamePhase::Playing);
+    assert(game.matchMode() == ln::MatchMode::Mode3v3);
+    int blue3 = 0, red3 = 0;
+    for (const auto& c : game.champions()) {
+        if (c.team == ln::Team::Blue) blue3++;
+        else if (c.team == ln::Team::Red) red3++;
+    }
+    assert(blue3 == 3 && red3 == 3);
+
+    // 2. Pause menu: freeze simulation, Resume, Restart, Quit
+    game.update(0.25f, ln::InputState{});
+    const float timeBeforePause = game.matchTime();
+    assert(timeBeforePause > 0.2f);
+
+    ln::InputState pause;
+    pause.pauseToggle = true;
+    game.update(0.02f, pause);
+    assert(game.pauseOpen());
+    assert(game.pauseCursor() == 0);
+
+    // Simulation does not advance while paused
+    game.update(0.5f, ln::InputState{});
+    assert(std::abs(game.matchTime() - timeBeforePause) < 0.0001f);
+
+    // Resume (cursor 0)
+    game.update(0.02f, confirm);
+    assert(!game.pauseOpen());
+    game.update(0.1f, ln::InputState{});
+    assert(game.matchTime() > timeBeforePause);
+
+    // Re-open pause, cycle to Restart (1) and confirm
+    game.update(0.02f, pause);
+    game.update(0.02f, down);
+    assert(game.pauseCursor() == 1);
+    game.update(0.02f, confirm);
+    assert(!game.pauseOpen());
+    assert(game.phase() == ln::GamePhase::Playing);
+    assert(game.matchMode() == ln::MatchMode::Mode3v3);
+    assert(game.matchTime() < 0.05f);
+
+    // Re-open pause, cycle to Quit (2) and confirm -> returns to Title
+    game.update(0.02f, pause);
+    game.update(0.02f, down);
+    game.update(0.02f, down);
+    assert(game.pauseCursor() == 2);
+    game.update(0.02f, confirm);
+    assert(!game.pauseOpen());
+    assert(game.phase() == ln::GamePhase::Title);
+
+    // 3. Start 5v5 Classic from Title Screen (cursor 1)
+    game.update(0.02f, down); // 0 -> 1? Wait: titleCursor_ persisted at 0, so down moves to 1
+    if (game.titleCursor() != 1) {
+        while (game.titleCursor() != 1) game.update(0.02f, down);
+    }
+    game.update(0.02f, confirm);
+    assert(game.phase() == ln::GamePhase::Playing);
+    assert(game.matchMode() == ln::MatchMode::Mode5v5);
+    int blue5 = 0, red5 = 0;
+    for (const auto& c : game.champions()) {
+        if (c.team == ln::Team::Blue) blue5++;
+        else if (c.team == ln::Team::Red) red5++;
+    }
+    assert(blue5 == 5 && red5 == 5);
+
+    // 4. Victory/Defeat Rematch button
+    ln::Champion* player = game.mutablePlayer();
+    assert(player != nullptr);
+    for (auto& c : game.mutableChampions()) {
+        if (c.team == ln::Team::Red) c.pos = {400.0f, 3200.0f};
+    }
+    for (const auto& t : game.towers()) {
+        if (t.team == ln::Team::Red && t.tier == 4) {
+            player->pos = {t.pos.x - 60.0f, t.pos.y};
+            player->attackDamage = 10000.0f;
+            player->aaCooldown = 0.0f;
+            break;
+        }
+    }
+    ln::InputState atk;
+    atk.attack = true;
+    atk.aim = {1.0f, 0.0f};
+    atk.hasAim = true;
+    game.update(0.05f, atk);
+    for (int i = 0; i < 20 && game.phase() == ln::GamePhase::Playing; ++i) {
+        game.update(0.05f, ln::InputState{});
+    }
+    assert(game.phase() == ln::GamePhase::Victory);
+    assert(game.endCursor() == 0); // Rematch pre-selected
+
+    // Confirm Rematch -> restarts in 5v5 mode
+    game.update(0.02f, confirm);
+    assert(game.phase() == ln::GamePhase::Playing);
+    assert(game.matchMode() == ln::MatchMode::Mode5v5);
+    assert(game.matchTime() < 0.05f);
+}
+
+void testAchievementsJsonStoreAndTriggers() {
+    const std::string achPath = "/tmp/lane_nexus_test_achievements.json";
+    const std::string careerPath = "/tmp/lane_nexus_test_career.txt";
+    std::remove(achPath.c_str());
+    std::remove(careerPath.c_str());
+
+    {
+        ln::Game game;
+        game.setSavePath(achPath);
+        game.startMatch(ln::ChampClass::Ranger, ln::Lane::Mid);
+        assert(game.unlockedAchievementCount() == 0);
+        assert(game.achievements().size() == 5);
+
+        ln::Champion* player = game.mutablePlayer();
+        assert(player != nullptr);
+        player->attackDamage = 10000.0f;
+        player->aaCooldown = 0.0f;
+
+        // 1. First Blood trigger
+        ln::Champion* targetEnemy = nullptr;
+        for (auto& c : game.mutableChampions()) {
+            if (c.team == ln::Team::Red) {
+                if (!targetEnemy) targetEnemy = &c;
+                else c.pos = {3200.0f, 3200.0f};
+            }
+        }
+        assert(targetEnemy != nullptr);
+        player->pos = {targetEnemy->pos.x - 60.0f, targetEnemy->pos.y};
+        targetEnemy->hp = 10.0f;
+        ln::InputState atk;
+        atk.attack = true;
+        atk.aim = {1.0f, 0.0f};
+        atk.hasAim = true;
+        game.update(0.05f, atk);
+        for (int i = 0; i < 15 && game.unlockedAchievementCount() < 1; ++i) {
+            game.update(0.05f, ln::InputState{});
+        }
+        assert(game.unlockedAchievementCount() == 1);
+        assert(!game.toasts().empty());
+        assert(game.toasts().back().title == "FIRST BLOOD");
+        assert(std::abs(game.toasts().back().maxTimer - 4.0f) < 0.01f);
+
+        // 2. Tower Destroyer trigger (outer red tower)
+        for (auto& t : game.mutableTowers()) {
+            if (t.team == ln::Team::Red && t.tier == 1 && t.alive) {
+                player->pos = {t.pos.x - 60.0f, t.pos.y};
+                t.hp = 10.0f;
+                player->aaCooldown = 0.0f;
+                break;
+            }
+        }
+        game.update(0.05f, atk);
+        for (int i = 0; i < 15 && game.unlockedAchievementCount() < 2; ++i) {
+            game.update(0.05f, ln::InputState{});
+        }
+        assert(game.unlockedAchievementCount() == 2);
+
+        // 3. Dragon Slayer trigger (Drake)
+        for (auto& j : game.mutableJungle()) {
+            if (j.name == "Drake") {
+                j.alive = true;
+                j.hp = 10.0f;
+                player->pos = {j.pos.x - 60.0f, j.pos.y};
+                player->aaCooldown = 0.0f;
+                break;
+            }
+        }
+        game.update(0.05f, atk);
+        for (int i = 0; i < 15 && game.unlockedAchievementCount() < 3; ++i) {
+            game.update(0.05f, ln::InputState{});
+        }
+        assert(game.unlockedAchievementCount() == 3);
+
+        // 4. Baron Slayer trigger (Baron - transforms from Herald pit at 10:00)
+        for (auto& j : game.mutableJungle()) {
+            if (j.name == "Herald" || j.name == "Baron") {
+                j.name = "Baron";
+                j.alive = true;
+                j.hp = 10.0f;
+                player->pos = {j.pos.x - 60.0f, j.pos.y};
+                player->aaCooldown = 0.0f;
+                break;
+            }
+        }
+        game.update(0.05f, atk);
+        for (int i = 0; i < 15 && game.unlockedAchievementCount() < 4; ++i) {
+            game.update(0.05f, ln::InputState{});
+        }
+        assert(game.unlockedAchievementCount() == 4);
+
+        // 5. 5v5 Victor trigger (Destroy Red Nexus)
+        for (auto& t : game.mutableTowers()) {
+            if (t.team == ln::Team::Red && t.tier == 4) {
+                player->pos = {t.pos.x - 60.0f, t.pos.y};
+                t.hp = 10.0f;
+                player->aaCooldown = 0.0f;
+                break;
+            }
+        }
+        game.update(0.05f, atk);
+        for (int i = 0; i < 15 && game.phase() == ln::GamePhase::Playing; ++i) {
+            game.update(0.05f, ln::InputState{});
+        }
+        assert(game.phase() == ln::GamePhase::Victory);
+        assert(game.unlockedAchievementCount() == 5);
+    }
+
+    // Verify JSON format on disk
+    {
+        std::ifstream in(achPath);
+        assert(in.is_open());
+        std::string json((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        assert(json.find("\"version\": 1") != std::string::npos);
+        assert(json.find("\"unlocked\": [") != std::string::npos);
+        assert(json.find("\"first_blood\"") != std::string::npos);
+        assert(json.find("\"tower_destroyer\"") != std::string::npos);
+        assert(json.find("\"dragon_slayer\"") != std::string::npos);
+        assert(json.find("\"baron_slayer\"") != std::string::npos);
+        assert(json.find("\"5v5_victor\"") != std::string::npos);
+    }
+
+    // Verify reload from JSON persists all 5 unlocked achievements
+    {
+        ln::Game reloaded;
+        reloaded.setSavePath(achPath);
+        assert(reloaded.unlockedAchievementCount() == 5);
+        for (const auto& a : reloaded.achievements()) {
+            assert(a.unlocked);
+        }
+    }
+
+    std::remove(achPath.c_str());
+    std::remove(careerPath.c_str());
+}
+
 } // namespace
 
 int main() {
@@ -974,5 +1340,8 @@ int main() {
     testMultiKillBannersAndStreakWindow();
     testEndOfMatchMvpStatLine();
     testFiveVFiveScoreboardAndMinimapSafeZones();
+    testStickDeadzoneAndCombatFeedback();
+    testTitleScreenPauseMenuAndRematchFlow();
+    testAchievementsJsonStoreAndTriggers();
     return 0;
 }
