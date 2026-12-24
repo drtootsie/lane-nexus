@@ -149,6 +149,12 @@ void Renderer::render(const Game& game, int winW, int winH) {
     setColor(0x0B1320FF);
     SDL_RenderClear(sdl_);
 
+    if (game.phase() == GamePhase::Title) {
+        renderTitle(game, winW, winH);
+        SDL_RenderPresent(sdl_);
+        return;
+    }
+
     if (game.phase() == GamePhase::ChampSelect) {
         renderChampSelect(game, winW, winH);
         SDL_RenderPresent(sdl_);
@@ -167,6 +173,10 @@ void Renderer::render(const Game& game, int winW, int winH) {
         renderBoonDraft(game, winW, winH);
     }
 
+    if (game.pauseOpen() && game.phase() == GamePhase::Playing) {
+        renderPauseMenu(game, winW, winH);
+    }
+
     if (game.phase() == GamePhase::Victory || game.phase() == GamePhase::Defeat) {
         renderEndBanner(game, winW, winH);
     }
@@ -174,11 +184,59 @@ void Renderer::render(const Game& game, int winW, int winH) {
     SDL_RenderPresent(sdl_);
 }
 
+void Renderer::renderTitle(const Game& game, int winW, int winH) {
+    (void)winH;
+    int cx = winW / 2;
+    drawText(cx - 190, 54, "LANE NEXUS", 5, 0x38BDF8FF);
+    drawText(cx - 220, 114, "SOLO 3-LANE MOBA  -  60FPS NATIVE", 2, 0x94A3B8FF);
+
+    const char* titles[3] = {
+        "3V3 QUICK MATCH",
+        "5V5 CLASSIC",
+        "CHAMPION SELECT"
+    };
+    const char* subs[3] = {
+        "3 LANES VS 3 AI  -  FAST SKIRMISH",
+        "3 LANES + JUNGLER + SUPPORT",
+        "PICK HERO, LANE & MATCH MODE"
+    };
+    uint32_t accents[3] = {0x38BDF8FF, 0x4ADE80FF, 0xFACC15FF};
+
+    const int btnW = 480;
+    const int btnH = 74;
+    const int startX = cx - btnW / 2;
+    for (int i = 0; i < 3; ++i) {
+        int y = 190 + i * (btnH + 20);
+        bool sel = (game.titleCursor() == i);
+        SDL_Rect box{startX, y, btnW, btnH};
+        setColor(sel ? 0x1E293BFF : 0x0F172AFF);
+        SDL_RenderFillRect(sdl_, &box);
+        setColor(sel ? accents[i] : 0x334155FF);
+        SDL_RenderDrawRect(sdl_, &box);
+        std::string label = (sel ? "> " : "  ") + std::string(titles[i]);
+        drawText(startX + 24, y + 14, label, 3, sel ? accents[i] : 0xE2E8F0FF);
+        drawText(startX + 42, y + 46, subs[i], 2, 0x94A3B8FF);
+    }
+
+    drawText(cx - 230, 488, "UP/DOWN: NAVIGATE   A / ENTER: SELECT", 2, 0xFACC15FF);
+    drawText(cx - 125, 530,
+             "ACHIEVEMENTS: " + std::to_string(game.unlockedAchievementCount()) + " / " +
+                 std::to_string(game.achievements().size()),
+             2, 0xA855F7FF);
+    const auto& cs = game.career();
+    drawText(cx - 275, 562,
+             "SUMMONER LVL " + std::to_string(cs.summonerLevel()) +
+                 "   W-L:" + std::to_string(cs.wins) + "-" + std::to_string(cs.matchesPlayed - cs.wins) +
+                 "   K/D:" + std::to_string(cs.totalKills) + "/" + std::to_string(cs.totalDeaths),
+             2, 0x38BDF8FF);
+}
+
 void Renderer::renderChampSelect(const Game& game, int winW, int winH) {
     (void)winH;
     int cx = winW / 2;
     drawText(cx - 190, 36, "LANE NEXUS", 5, 0x38BDF8FF);
-    drawText(cx - 230, 96, "SOLO 3-LANE MOBA  -  60FPS NATIVE", 2, 0x94A3B8FF);
+    const std::string modeLabel = (game.selectedMode == MatchMode::Mode5v5) ? "5V5 CLASSIC" : "3V3 QUICK";
+    drawText(cx - 260, 96, "CHAMPION SELECT  -  MODE: " + modeLabel + " (M / LB)", 2, 0x94A3B8FF);
 
     // 6 Champion Cards (2 rows x 3 cols)
     const char* names[6] = {
@@ -233,7 +291,7 @@ void Renderer::renderChampSelect(const Game& game, int winW, int winH) {
         drawText(x + 22, y + 16, lanes[i], 2, 0xFFFFFFFF);
     }
 
-    drawText(cx - 240, 540, "PRESS ENTER OR CONTROLLER A TO START", 2, 0xFACC15FF);
+    drawText(cx - 255, 540, "ENTER / A: START   ESC / B: BACK TO TITLE", 2, 0xFACC15FF);
     drawText(cx - 290, 585, "MOVE: WASD/L-STICK   AIM: MOUSE/R-STICK   Q E R F / X Y B LB", 2, 0x64748BFF);
     drawText(cx - 125, 622,
              "ACHIEVEMENTS: " + std::to_string(game.unlockedAchievementCount()) + " / " +
@@ -875,10 +933,17 @@ void Renderer::renderMinimap(const Game& game, int winW, int winH) {
 }
 
 void Renderer::renderScoreboard(const Game& game, int winW, int winH) {
+    int blueCount = 0, redCount = 0;
+    for (const auto& c : game.champions()) {
+        if (c.team == Team::Blue) blueCount++;
+        else if (c.team == Team::Red) redCount++;
+    }
+    const int maxRows = std::max(3, std::max(blueCount, redCount));
+    const int blockH = 28 + maxRows * 34;
     const int w = 780;
-    const int h = 410;
+    const int h = 104 + blockH * 2;
     const int sx = (winW - w) / 2;
-    const int sy = (winH - h) / 2 - 20;
+    const int sy = (winH - h) / 2 - 12;
 
     SDL_Rect bg{sx, sy, w, h};
     setColor(0x0B1320F2);
@@ -890,7 +955,7 @@ void Renderer::renderScoreboard(const Game& game, int winW, int winH) {
              "SCOREBOARD   BLUE " + std::to_string(game.blueKills()) +
                  " - " + std::to_string(game.redKills()) + " RED",
              3, 0xFFFFFFFF);
-    drawText(sx + w - 210, sy + 20, "TAB/START: CLOSE", 2, 0x94A3B8FF);
+    drawText(sx + w - 210, sy + 20, "TAB: CLOSE", 2, 0x94A3B8FF);
 
     // Column headers
     const int colName = sx + 22;
@@ -941,7 +1006,7 @@ void Renderer::renderScoreboard(const Game& game, int winW, int winH) {
     };
 
     drawTeamBlock(Team::Blue, sy + 84, "BLUE TEAM", 0x38BDF8FF);
-    drawTeamBlock(Team::Red, sy + 246, "RED TEAM", 0xF87171FF);
+    drawTeamBlock(Team::Red, sy + 84 + blockH, "RED TEAM", 0xF87171FF);
 }
 
 void Renderer::renderBoonDraft(const Game& game, int winW, int winH) {
@@ -997,10 +1062,44 @@ void Renderer::renderBoonDraft(const Game& game, int winW, int winH) {
     }
 }
 
+void Renderer::renderPauseMenu(const Game& game, int winW, int winH) {
+    SDL_Rect dim{0, 0, winW, winH};
+    setColor(0x020617B8);
+    SDL_RenderFillRect(sdl_, &dim);
+
+    const int w = 420;
+    const int h = 280;
+    const int sx = (winW - w) / 2;
+    const int sy = (winH - h) / 2;
+
+    SDL_Rect bg{sx, sy, w, h};
+    setColor(0x0F172AF5);
+    SDL_RenderFillRect(sdl_, &bg);
+    setColor(0x38BDF8FF);
+    SDL_RenderDrawRect(sdl_, &bg);
+
+    drawText(sx + w / 2 - 58, sy + 20, "PAUSED", 4, 0xFACC15FF);
+
+    const char* labels[3] = {"RESUME", "RESTART MATCH", "QUIT TO TITLE"};
+    for (int i = 0; i < 3; ++i) {
+        int by = sy + 76 + i * 54;
+        bool sel = (game.pauseCursor() == i);
+        SDL_Rect btn{sx + 36, by, w - 72, 42};
+        setColor(sel ? 0x1E3A8AFF : 0x1E293BFF);
+        SDL_RenderFillRect(sdl_, &btn);
+        setColor(sel ? 0xFACC15FF : 0x475569FF);
+        SDL_RenderDrawRect(sdl_, &btn);
+        std::string txt = (sel ? "> " : "  ") + std::string(labels[i]);
+        drawText(sx + 64, by + 13, txt, 2, sel ? 0xFACC15FF : 0xE2E8F0FF);
+    }
+
+    drawText(sx + 34, sy + h - 26, "A/ENTER: SELECT   B/ESC: RESUME", 2, 0x94A3B8FF);
+}
+
 void Renderer::renderEndBanner(const Game& game, int winW, int winH) {
     bool win = (game.phase() == GamePhase::Victory);
-    const int bw = 560;
-    const int bh = 220;
+    const int bw = 580;
+    const int bh = 258;
     const int bx = winW / 2 - bw / 2;
     const int by = winH / 2 - bh / 2;
 
@@ -1012,27 +1111,46 @@ void Renderer::renderEndBanner(const Game& game, int winW, int winH) {
 
     const std::string title = win ? "VICTORY!" : "DEFEAT!";
     const int titleW = static_cast<int>(title.size()) * 6 * 5 - 5;
-    drawText(winW / 2 - titleW / 2, by + 20, title, 5, win ? 0xFACC15FF : 0xEF4444FF);
+    drawText(winW / 2 - titleW / 2, by + 18, title, 5, win ? 0xFACC15FF : 0xEF4444FF);
 
     const auto& mvp = game.lastMatchMvp();
     if (!mvp.statLine.empty()) {
-        SDL_Rect mvpBox{bx + 20, by + 74, bw - 40, 38};
+        SDL_Rect mvpBox{bx + 20, by + 72, bw - 40, 36};
         setColor(0x1E293BE6);
         SDL_RenderFillRect(sdl_, &mvpBox);
         setColor(mvp.team == Team::Blue ? 0x38BDF8FF : 0xF87171FF);
         SDL_RenderDrawRect(sdl_, &mvpBox);
         const int mvpW = static_cast<int>(mvp.statLine.size()) * 6 * 2 - 2;
-        drawText(winW / 2 - mvpW / 2, by + 86, mvp.statLine, 2, 0xFACC15FF);
+        drawText(winW / 2 - mvpW / 2, by + 83, mvp.statLine, 2, 0xFACC15FF);
     }
 
     const std::string xpLine = "SUMMONER LVL " + std::to_string(game.career().summonerLevel()) +
                                " (+" + std::to_string(game.lastMatchXpEarned()) + " XP)";
     const int xpW = static_cast<int>(xpLine.size()) * 6 * 2 - 2;
-    drawText(winW / 2 - xpW / 2, by + 130, xpLine, 2, 0x38BDF8FF);
+    drawText(winW / 2 - xpW / 2, by + 122, xpLine, 2, 0x38BDF8FF);
 
-    const std::string promptLine = "PRESS ENTER OR A TO PLAY AGAIN";
+    const char* btnLabels[3] = {"REMATCH", "CHAMP SELECT", "TITLE"};
+    const int btnW = 166;
+    const int btnH = 44;
+    const int gap = 16;
+    const int rowX = winW / 2 - (btnW * 3 + gap * 2) / 2;
+    const int rowY = by + 158;
+    for (int i = 0; i < 3; ++i) {
+        int rx = rowX + i * (btnW + gap);
+        bool sel = (game.endCursor() == i);
+        SDL_Rect btn{rx, rowY, btnW, btnH};
+        setColor(sel ? (i == 0 ? 0x15803DFF : 0x1E3A8AFF) : 0x1E293BFF);
+        SDL_RenderFillRect(sdl_, &btn);
+        setColor(sel ? 0xFACC15FF : 0x475569FF);
+        SDL_RenderDrawRect(sdl_, &btn);
+        std::string txt = btnLabels[i];
+        int tw = static_cast<int>(txt.size()) * 6 * 2 - 2;
+        drawText(rx + (btnW - tw) / 2, rowY + 14, txt, 2, sel ? 0xFACC15FF : 0xCBD5E1FF);
+    }
+
+    const std::string promptLine = "LEFT/RIGHT: SELECT   A / ENTER: CONFIRM";
     const int promptW = static_cast<int>(promptLine.size()) * 6 * 2 - 2;
-    drawText(winW / 2 - promptW / 2, by + 170, promptLine, 2, 0xCBD5E1FF);
+    drawText(winW / 2 - promptW / 2, by + 220, promptLine, 2, 0x94A3B8FF);
 }
 
 } // namespace ln
