@@ -1024,6 +1024,141 @@ void testTitleScreenPauseMenuAndRematchFlow() {
     assert(game.matchTime() < 0.05f);
 }
 
+void testAchievementsJsonStoreAndTriggers() {
+    const std::string achPath = "/tmp/lane_nexus_test_achievements.json";
+    const std::string careerPath = "/tmp/lane_nexus_test_career.txt";
+    std::remove(achPath.c_str());
+    std::remove(careerPath.c_str());
+
+    {
+        ln::Game game;
+        game.setSavePath(achPath);
+        game.startMatch(ln::ChampClass::Ranger, ln::Lane::Mid);
+        assert(game.unlockedAchievementCount() == 0);
+        assert(game.achievements().size() == 5);
+
+        ln::Champion* player = game.mutablePlayer();
+        assert(player != nullptr);
+        player->attackDamage = 10000.0f;
+        player->aaCooldown = 0.0f;
+
+        // 1. First Blood trigger
+        ln::Champion* targetEnemy = nullptr;
+        for (auto& c : game.mutableChampions()) {
+            if (c.team == ln::Team::Red) {
+                if (!targetEnemy) targetEnemy = &c;
+                else c.pos = {3200.0f, 3200.0f};
+            }
+        }
+        assert(targetEnemy != nullptr);
+        player->pos = {targetEnemy->pos.x - 60.0f, targetEnemy->pos.y};
+        targetEnemy->hp = 10.0f;
+        ln::InputState atk;
+        atk.attack = true;
+        atk.aim = {1.0f, 0.0f};
+        atk.hasAim = true;
+        game.update(0.05f, atk);
+        for (int i = 0; i < 15 && game.unlockedAchievementCount() < 1; ++i) {
+            game.update(0.05f, ln::InputState{});
+        }
+        assert(game.unlockedAchievementCount() == 1);
+        assert(!game.toasts().empty());
+        assert(game.toasts().back().title == "FIRST BLOOD");
+        assert(std::abs(game.toasts().back().maxTimer - 4.0f) < 0.01f);
+
+        // 2. Tower Destroyer trigger (outer red tower)
+        for (auto& t : game.mutableTowers()) {
+            if (t.team == ln::Team::Red && t.tier == 1 && t.alive) {
+                player->pos = {t.pos.x - 60.0f, t.pos.y};
+                t.hp = 10.0f;
+                player->aaCooldown = 0.0f;
+                break;
+            }
+        }
+        game.update(0.05f, atk);
+        for (int i = 0; i < 15 && game.unlockedAchievementCount() < 2; ++i) {
+            game.update(0.05f, ln::InputState{});
+        }
+        assert(game.unlockedAchievementCount() == 2);
+
+        // 3. Dragon Slayer trigger (Drake)
+        for (auto& j : game.mutableJungle()) {
+            if (j.name == "Drake") {
+                j.alive = true;
+                j.hp = 10.0f;
+                player->pos = {j.pos.x - 60.0f, j.pos.y};
+                player->aaCooldown = 0.0f;
+                break;
+            }
+        }
+        game.update(0.05f, atk);
+        for (int i = 0; i < 15 && game.unlockedAchievementCount() < 3; ++i) {
+            game.update(0.05f, ln::InputState{});
+        }
+        assert(game.unlockedAchievementCount() == 3);
+
+        // 4. Baron Slayer trigger (Baron - transforms from Herald pit at 10:00)
+        for (auto& j : game.mutableJungle()) {
+            if (j.name == "Herald" || j.name == "Baron") {
+                j.name = "Baron";
+                j.alive = true;
+                j.hp = 10.0f;
+                player->pos = {j.pos.x - 60.0f, j.pos.y};
+                player->aaCooldown = 0.0f;
+                break;
+            }
+        }
+        game.update(0.05f, atk);
+        for (int i = 0; i < 15 && game.unlockedAchievementCount() < 4; ++i) {
+            game.update(0.05f, ln::InputState{});
+        }
+        assert(game.unlockedAchievementCount() == 4);
+
+        // 5. 5v5 Victor trigger (Destroy Red Nexus)
+        for (auto& t : game.mutableTowers()) {
+            if (t.team == ln::Team::Red && t.tier == 4) {
+                player->pos = {t.pos.x - 60.0f, t.pos.y};
+                t.hp = 10.0f;
+                player->aaCooldown = 0.0f;
+                break;
+            }
+        }
+        game.update(0.05f, atk);
+        for (int i = 0; i < 15 && game.phase() == ln::GamePhase::Playing; ++i) {
+            game.update(0.05f, ln::InputState{});
+        }
+        assert(game.phase() == ln::GamePhase::Victory);
+        assert(game.unlockedAchievementCount() == 5);
+    }
+
+    // Verify JSON format on disk
+    {
+        std::ifstream in(achPath);
+        assert(in.is_open());
+        std::string json((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        assert(json.find("\"version\": 1") != std::string::npos);
+        assert(json.find("\"unlocked\": [") != std::string::npos);
+        assert(json.find("\"first_blood\"") != std::string::npos);
+        assert(json.find("\"tower_destroyer\"") != std::string::npos);
+        assert(json.find("\"dragon_slayer\"") != std::string::npos);
+        assert(json.find("\"baron_slayer\"") != std::string::npos);
+        assert(json.find("\"5v5_victor\"") != std::string::npos);
+    }
+
+    // Verify reload from JSON persists all 5 unlocked achievements
+    {
+        ln::Game reloaded;
+        reloaded.setSavePath(achPath);
+        assert(reloaded.unlockedAchievementCount() == 5);
+        for (const auto& a : reloaded.achievements()) {
+            assert(a.unlocked);
+        }
+    }
+
+    std::remove(achPath.c_str());
+    std::remove(careerPath.c_str());
+}
+
 } // namespace
 
 int main() {
@@ -1042,5 +1177,6 @@ int main() {
     testMultiKillBannersAndStreakWindow();
     testEndOfMatchMvpStatLine();
     testTitleScreenPauseMenuAndRematchFlow();
+    testAchievementsJsonStoreAndTriggers();
     return 0;
 }

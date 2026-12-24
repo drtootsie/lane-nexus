@@ -62,6 +62,8 @@ public:
     Champion* mutablePlayer();
     std::vector<Minion>& mutableMinions() { return minions_; }
     std::vector<Champion>& mutableChampions() { return champions_; }
+    std::vector<JungleCamp>& mutableJungle() { return jungle_; }
+    std::vector<Tower>& mutableTowers() { return towers_; }
     std::vector<int> aliveAlliedTowerIds(Team team) const;
     const Tower* findTowerById(int id) const;
     static std::string towerLabel(const Tower& t);

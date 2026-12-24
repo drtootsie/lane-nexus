@@ -669,18 +669,40 @@ void Renderer::renderHud(const Game& game, int winW, int winH) {
         drawBar(bx + 12, by + 64, bw - 24, 5, pct, banner.color, 0x1E293BFF);
     }
 
-    // Achievement Toast Popup
+    // Achievement Toast Popup (top-right slide-in banner)
     if (!game.toasts().empty()) {
         const auto& toast = game.toasts().front();
-        int tx = winW / 2 - 190;
-        int ty = hasBanner ? 138 : 56;
-        SDL_Rect tbox{tx, ty, 380, 52};
-        setColor(0x0F172AF0);
+        constexpr int toastW = 380;
+        constexpr int toastH = 58;
+        constexpr float slideDur = 0.35f;
+        float maxT = (toast.maxTimer > 0.0f) ? toast.maxTimer : 4.0f;
+        float elapsed = std::max(0.0f, maxT - toast.timer);
+        float slideFactor = 1.0f;
+        if (elapsed < slideDur) {
+            float u = elapsed / slideDur;
+            float inv = 1.0f - u;
+            slideFactor = 1.0f - inv * inv * inv; // Ease-out cubic slide-in
+        } else if (toast.timer < slideDur) {
+            float u = std::max(0.0f, toast.timer) / slideDur;
+            slideFactor = u * u * u; // Ease-in cubic slide-out
+        }
+        int targetX = winW - toastW - 16;
+        int offscreenX = winW + 16;
+        int tx = offscreenX + static_cast<int>((targetX - offscreenX) * slideFactor);
+        int ty = 14;
+
+        SDL_Rect tbox{tx, ty, toastW, toastH};
+        setColor(0x0F172AF2);
         SDL_RenderFillRect(sdl_, &tbox);
+        SDL_Rect accent{tx, ty, 5, toastH};
+        setColor(0xFACC15FF);
+        SDL_RenderFillRect(sdl_, &accent);
         setColor(0xFACC15FF);
         SDL_RenderDrawRect(sdl_, &tbox);
+
         drawText(tx + 14, ty + 8, "ACHIEVEMENT: " + toast.title, 2, 0xFACC15FF);
-        drawText(tx + 14, ty + 30, toast.desc, 2, 0xCBD5E1FF);
+        drawText(tx + 14, ty + 28, toast.desc, 2, 0xCBD5E1FF);
+        drawBar(tx + 12, ty + toastH - 8, toastW - 24, 3, toast.timer / maxT, 0xFACC15FF, 0x1E293BFF);
     }
 
     // Q E R F (or Controller X Y B LB) ability slots

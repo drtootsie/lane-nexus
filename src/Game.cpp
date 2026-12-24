@@ -3,6 +3,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <iterator>
+#include <sstream>
 
 namespace ln {
 
@@ -364,7 +366,7 @@ void Game::update(float dt, const InputState& input) {
             phase_ = (t.team == Team::Red) ? GamePhase::Victory : GamePhase::Defeat;
             endCursor_ = 0;
             if (phase_ == GamePhase::Victory) {
-                unlockAchievement("nexus_slayer");
+                unlockAchievement("5v5_victor");
             }
             recordMatchEnd(phase_ == GamePhase::Victory);
             break;
@@ -2080,7 +2082,7 @@ void Game::applyDamageToTower(Tower& t, float dmg, int attackerChampId) {
             const Champion* p = player();
             const Champion* atk = findChampById(attackerChampId);
             if ((atk && atk->isPlayer) || (p && p->alive && dist(p->pos, t.pos) < 550.0f)) {
-                unlockAchievement("tower_breaker");
+                unlockAchievement("tower_destroyer");
             }
         }
         addPopup(t.pos, "TOWER DESTROYED! +200g", 0xFBBF24FF);
@@ -2132,12 +2134,14 @@ void Game::applyDamageToJungle(JungleCamp& j, float dmg, int attackerChampId, bo
             }
             if (atk->team == Team::Blue && (j.name == "Drake" || j.name == "Herald" || j.name == "Baron")) {
                 matchEpicsSlain_++;
+                const Champion* p = player();
+                if (atk->isPlayer || (p && p->alive && dist(p->pos, j.pos) < 600.0f)) {
+                    if (j.name == "Drake") unlockAchievement("dragon_slayer");
+                    if (j.name == "Baron") unlockAchievement("baron_slayer");
+                }
             }
             if (atk->isPlayer) {
                 playerJungleClears_++;
-                if (playerJungleClears_ >= 3 || j.name == "Drake" || j.name == "Herald" || j.name == "Baron") {
-                    unlockAchievement("jungle_king");
-                }
             }
             awardXpNear(j.pos, atk->team, 55.0f);
         }
@@ -2333,19 +2337,72 @@ Vec2 Game::findNearestEnemyTarget(Vec2 pos, Team myTeam, float range) const {
     return found ? best : Vec2{0.0f, 0.0f};
 }
 
+namespace {
+
+std::string jsonEscape(const std::string& s) {
+    std::string out;
+    out.reserve(s.size() + 4);
+    for (char c : s) {
+        if (c == '\\') out += "\\\\";
+        else if (c == '"') out += "\\\"";
+        else if (c == '\n') out += "\\n";
+        else if (c == '\r') out += "\\r";
+        else if (c == '\t') out += "\\t";
+        else out += c;
+    }
+    return out;
+}
+
+std::vector<std::string> parseJsonStringArray(const std::string& json, const std::string& key) {
+    std::vector<std::string> result;
+    const std::string pattern = "\"" + key + "\"";
+    size_t keyPos = json.find(pattern);
+    if (keyPos == std::string::npos) return result;
+    size_t bracketStart = json.find('[', keyPos + pattern.size());
+    if (bracketStart == std::string::npos) return result;
+
+    size_t i = bracketStart + 1;
+    while (i < json.size()) {
+        while (i < json.size() && (json[i] == ' ' || json[i] == '\t' || json[i] == '\n' || json[i] == '\r' || json[i] == ',')) {
+            ++i;
+        }
+        if (i >= json.size() || json[i] == ']') break;
+        if (json[i] == '"') {
+            ++i;
+            std::string val;
+            while (i < json.size() && json[i] != '"') {
+                if (json[i] == '\\' && i + 1 < json.size()) {
+                    ++i;
+                }
+                val += json[i++];
+            }
+            if (i < json.size() && json[i] == '"') ++i;
+            result.push_back(val);
+        } else {
+            ++i;
+        }
+    }
+    return result;
+}
+
+} // namespace
+
 void Game::initAchievements() {
     achievements_ = {
         {"first_blood", "FIRST BLOOD", "SCORE THE FIRST CHAMPION KILL", false},
-        {"tower_breaker", "TOWER BREAKER", "DESTROY AN ENEMY TOWER", false},
-        {"jungle_king", "JUNGLE KING", "CLEAR 3 CAMPS OR SLAY AN EPIC", false},
-        {"rune_hunter", "RUNE HUNTER", "COLLECT 2 RIVER RUNES IN A MATCH", false},
-        {"nexus_slayer", "NEXUS SLAYER", "DESTROY THE ENEMY NEXUS", false},
+        {"tower_destroyer", "TOWER DESTROYER", "DESTROY AN ENEMY TOWER", false},
+        {"dragon_slayer", "DRAGON SLAYER", "SLAY THE DRAKE IN THE RIVER PIT", false},
+        {"baron_slayer", "BARON SLAYER", "SLAY BARON NASHOR", false},
+        {"5v5_victor", "5V5 VICTOR", "WIN A MATCH BY DESTROYING THE ENEMY NEXUS", false},
     };
 }
 
 void Game::setSavePath(const std::string& path) {
     savePath_ = path;
-    size_t pos = path.rfind("achievements.txt");
+    size_t pos = path.rfind("achievements.json");
+    if (pos == std::string::npos) {
+        pos = path.rfind("achievements.txt");
+    }
     if (pos != std::string::npos) {
         careerPath_ = path.substr(0, pos) + "career.txt";
     } else {
@@ -2359,8 +2416,20 @@ void Game::loadAchievements() {
     if (savePath_.empty()) return;
     std::ifstream in(savePath_);
     if (!in.is_open()) return;
+    std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    if (content.find('{') != std::string::npos) {
+        const auto unlockedIds = parseJsonStringArray(content, "unlocked");
+        for (const auto& id : unlockedIds) {
+            for (auto& a : achievements_) {
+                if (a.id == id) a.unlocked = true;
+            }
+        }
+        return;
+    }
+    // Legacy line-delimited fallback
+    std::istringstream lines(content);
     std::string line;
-    while (std::getline(in, line)) {
+    while (std::getline(lines, line)) {
         for (auto& a : achievements_) {
             if (a.id == line) a.unlocked = true;
         }
@@ -2371,16 +2440,38 @@ void Game::saveAchievements() const {
     if (savePath_.empty()) return;
     std::ofstream out(savePath_, std::ios::trunc);
     if (!out.is_open()) return;
+
+    std::vector<std::string> unlockedIds;
     for (const auto& a : achievements_) {
-        if (a.unlocked) out << a.id << "\n";
+        if (a.unlocked) unlockedIds.push_back(a.id);
     }
+
+    out << "{\n";
+    out << "  \"version\": 1,\n";
+    out << "  \"unlocked\": [";
+    for (size_t i = 0; i < unlockedIds.size(); ++i) {
+        if (i > 0) out << ", ";
+        out << "\"" << jsonEscape(unlockedIds[i]) << "\"";
+    }
+    out << "],\n";
+    out << "  \"achievements\": [\n";
+    for (size_t i = 0; i < achievements_.size(); ++i) {
+        const auto& a = achievements_[i];
+        out << "    {\"id\": \"" << jsonEscape(a.id)
+            << "\", \"title\": \"" << jsonEscape(a.title)
+            << "\", \"unlocked\": " << (a.unlocked ? "true" : "false") << "}";
+        if (i + 1 < achievements_.size()) out << ",";
+        out << "\n";
+    }
+    out << "  ]\n";
+    out << "}\n";
 }
 
 void Game::unlockAchievement(const std::string& id) {
     for (auto& a : achievements_) {
         if (a.id == id && !a.unlocked) {
             a.unlocked = true;
-            toasts_.push_back({a.title, a.desc, 4.0f});
+            toasts_.push_back({a.title, a.desc, 4.0f, 4.0f});
             career_.summonerXp += 50;
             saveAchievements();
             saveCareer();
