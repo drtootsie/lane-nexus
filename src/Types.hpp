@@ -305,6 +305,7 @@ struct AchievementToast {
     std::string title;
     std::string desc;
     float timer = 4.0f;
+    float maxTimer = 4.0f;
 };
 
 struct AnnouncerBanner {
@@ -391,6 +392,10 @@ struct InputState {
     bool scoreboardToggle = false;
     int boonCycle = 0; // -1 prev boon, +1 next boon
     bool boonConfirm = false;
+    bool pauseToggle = false;
+    int menuCycle = 0; // -1 prev/up, +1 next/down
+    bool menuConfirm = false;
+    bool menuBack = false;
 };
 
 } // namespace ln
