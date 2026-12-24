@@ -1,4 +1,5 @@
 #include "Game.hpp"
+#include "HudLayout.hpp"
 #include "Map.hpp"
 #include <algorithm>
 #include <cassert>
@@ -900,6 +901,61 @@ void testEndOfMatchMvpStatLine() {
     assert(defeatGame.lastMatchMvp().statLine.find("11/0/5") != std::string::npos);
 }
 
+void testFiveVFiveScoreboardAndMinimapSafeZones() {
+    // 1. 10-foot TV safe zones & scaling at 720p and 1080p
+    const ln::TvSafeZone safe720 = ln::computeTvSafeZone(1280, 720);
+    const ln::TvSafeZone safe1080 = ln::computeTvSafeZone(1920, 1080);
+    assert(safe720.left == 64 && safe720.top == 36);
+    assert(safe1080.left == 96 && safe1080.top == 54);
+
+    const ln::MinimapLayout mm720 = ln::computeMinimapLayout(1280, 720);
+    const ln::MinimapLayout mm1080 = ln::computeMinimapLayout(1920, 1080);
+    assert(mm720.x >= safe720.left && mm720.x + mm720.size <= safe720.right);
+    assert(mm720.y >= safe720.top && mm720.y + mm720.size <= safe720.bottom);
+    assert(mm1080.x >= safe1080.left && mm1080.x + mm1080.size <= safe1080.right);
+    assert(mm1080.y >= safe1080.top && mm1080.y + mm1080.size <= safe1080.bottom);
+    assert(mm1080.size > mm720.size);
+    assert(mm1080.champRadius >= mm720.champRadius);
+    assert(mm720.playerRadius > mm720.champRadius);
+
+    // 2. HUD bars stay within TV safe zone and do not overlap minimap
+    const ln::HudBarLayout hud720 = ln::computeHudBarLayout(1280, 720);
+    assert(hud720.topBarY >= safe720.top);
+    assert(hud720.bottomHudY + hud720.bottomHudH <= safe720.bottom);
+    assert(hud720.bottomHudX >= safe720.left);
+    assert(hud720.bottomHudX + hud720.bottomHudW <= mm720.x);
+
+    // 3. 5v5 (10 champions) scoreboard fits inside 720p & 1080p TV safe zones without overlap
+    const ln::ScoreboardLayout sb720 = ln::computeScoreboardLayout(1280, 720, 5, 5);
+    assert(sb720.x >= safe720.left && sb720.x + sb720.w <= safe720.right);
+    assert(sb720.y >= safe720.top && sb720.y + sb720.h <= safe720.bottom);
+    const int blue5thBottom720 = sb720.blueHeaderY + 22 + 4 * sb720.rowStep + sb720.rowHeight;
+    assert(blue5thBottom720 <= sb720.redHeaderY);
+    const int red5thBottom720 = sb720.redHeaderY + 22 + 4 * sb720.rowStep + sb720.rowHeight;
+    assert(red5thBottom720 <= sb720.y + sb720.h);
+    assert(sb720.colName < sb720.colLane && sb720.colLane < sb720.colLvl);
+    assert(sb720.colLvl < sb720.colKda && sb720.colKda < sb720.colCs);
+    assert(sb720.colCs < sb720.colGold && sb720.colGold < sb720.colStatus);
+    assert(sb720.colStatus < sb720.x + sb720.w);
+
+    const ln::ScoreboardLayout sb1080 = ln::computeScoreboardLayout(1920, 1080, 5, 5);
+    assert(sb1080.x >= safe1080.left && sb1080.x + sb1080.w <= safe1080.right);
+    assert(sb1080.y >= safe1080.top && sb1080.y + sb1080.h <= safe1080.bottom);
+
+    // 4. K/D/A, role, and respawn timer formatting
+    assert(ln::formatKda(8, 1, 4) == "8 / 1 / 4");
+    assert(ln::formatRespawnStatus(true, 0.0f) == "ALIVE");
+    assert(ln::formatRespawnStatus(false, 11.2f) == "DEAD 12S");
+    assert(ln::formatRespawnStatus(false, 0.0f) == "DEAD");
+
+    ln::Champion c;
+    c.assignedLane = ln::Lane::Bot;
+    c.isJungler = false;
+    assert(ln::championRoleLabel(c) == "BOT");
+    c.isJungler = true;
+    assert(ln::championRoleLabel(c) == "JG");
+}
+
 void testStickDeadzoneAndCombatFeedback() {
     // 1. 15% stick deadzone
     ln::Vec2 small = ln::applyStickDeadzone({0.10f, 0.10f}, 0.15f); // len ~ 0.1414 < 0.15
@@ -1283,6 +1339,7 @@ int main() {
     testNemesisRivalCrowningAndAvenge();
     testMultiKillBannersAndStreakWindow();
     testEndOfMatchMvpStatLine();
+    testFiveVFiveScoreboardAndMinimapSafeZones();
     testStickDeadzoneAndCombatFeedback();
     testTitleScreenPauseMenuAndRematchFlow();
     testAchievementsJsonStoreAndTriggers();
