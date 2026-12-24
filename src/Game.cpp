@@ -32,6 +32,9 @@ void Game::startMatch(ChampClass playerClass, Lane playerLane) {
     matchEpicsSlain_ = 0;
     matchRedTowersDown_ = 0;
     lastMatchXpEarned_ = 0;
+    shakeIntensity_ = 0.0f;
+    shakeTimer_ = 0.0f;
+    pendingRumble_ = {};
     lastMatchMvp_ = MvpSummary{};
 
     champions_.clear();
@@ -228,6 +231,11 @@ void Game::update(float dt, const InputState& input) {
     updateRunes(dt);
     updatePopups(dt);
 
+    if (shakeTimer_ > 0.0f) {
+        shakeTimer_ = std::max(0.0f, shakeTimer_ - dt);
+        if (shakeTimer_ <= 0.0f) shakeIntensity_ = 0.0f;
+    }
+
     for (auto& w : wards_) {
         w.timer -= dt;
     }
@@ -368,6 +376,7 @@ void Game::updateChampion(Champion& c, float dt, const InputState* in) {
     c.baronBuffTimer = std::max(0.0f, c.baronBuffTimer - dt);
     c.hasteTimer = std::max(0.0f, c.hasteTimer - dt);
     c.ddTimer = std::max(0.0f, c.ddTimer - dt);
+    c.hitFlashTimer = std::max(0.0f, c.hitFlashTimer - dt);
     c.bkbTimer = std::max(0.0f, c.bkbTimer - dt);
 
     float manaRegen = 6.5f + c.level * 0.6f + (c.blueBuffTimer > 0.0f ? 20.0f : 0.0f);
@@ -811,6 +820,10 @@ void Game::performAutoAttack(Champion& c) {
         }
         if (hitAny && isCrit) {
             addPopup(c.pos, "CRIT!", 0xFB923CFF);
+            if (c.isPlayer) {
+                triggerCameraShake(5.0f, 0.16f);
+                triggerRumble(0.55f, 0.70f, 120);
+            }
         }
     } else {
         // Ranged auto-attack projectile aimed along aimDir (with slight auto-assist)
@@ -841,6 +854,7 @@ void Game::performAutoAttack(Champion& c) {
         p.life = (c.attackRange + 50.0f) / 640.0f;
         p.canDeny = true;
         p.isAutoAttack = true;
+        p.isCrit = isCrit;
         p.color = isCrit ? 0xFB923CFF : ((c.team == Team::Blue) ? 0x60A5FAFF : 0xF87171FF);
         if (isCrit) addPopup(c.pos, "CRIT!", 0xFB923CFF);
         projectiles_.push_back(p);
@@ -1052,6 +1066,10 @@ void Game::castR(Champion& c) {
     if (c.mana < 80.0f) return;
     c.mana -= 80.0f;
     c.cdR = c.maxCdR;
+    if (c.isPlayer) {
+        triggerCameraShake(6.5f, 0.22f);
+        triggerRumble(0.75f, 0.65f, 180);
+    }
 
     if (c.archetype == ChampClass::Vanguard ||
         c.archetype == ChampClass::Shadow ||
@@ -1466,6 +1484,7 @@ void Game::updateMinions(float dt) {
     for (auto& m : minions_) {
         if (!m.alive) continue;
         m.attackCooldown = std::max(0.0f, m.attackCooldown - dt);
+        m.hitFlashTimer = std::max(0.0f, m.hitFlashTimer - dt);
 
         m.baronEmpowered = false;
         for (const auto& c : champions_) {
@@ -1545,7 +1564,9 @@ void Game::updateMinions(float dt) {
 
 void Game::updateTowers(float dt) {
     for (auto& t : towers_) {
-        if (!t.alive || t.range <= 0.0f) continue;
+        if (!t.alive) continue;
+        t.hitFlashTimer = std::max(0.0f, t.hitFlashTimer - dt);
+        if (t.range <= 0.0f) continue;
         t.attackCooldown = std::max(0.0f, t.attackCooldown - dt);
         if (t.attackCooldown > 0.0f) continue;
 
@@ -1621,6 +1642,7 @@ void Game::updateJungle(float dt) {
     }
 
     for (auto& j : jungle_) {
+        j.hitFlashTimer = std::max(0.0f, j.hitFlashTimer - dt);
         if (!j.alive) {
             j.respawnTimer -= dt;
             if (j.respawnTimer <= 0.0f) {
@@ -1662,6 +1684,13 @@ void Game::updateProjectiles(float dt) {
                     dmg *= 0.4f;
                 }
                 applyDamageToChampion(c, dmg, p.ownerId, p.team, !p.isAutoAttack);
+                if (p.isCrit || p.isUlt) {
+                    const Champion* owner = findChampById(p.ownerId);
+                    if ((owner && owner->isPlayer) || c.isPlayer) {
+                        triggerCameraShake(p.isUlt ? 6.0f : 5.0f, p.isUlt ? 0.20f : 0.16f);
+                        triggerRumble(p.isUlt ? 0.70f : 0.55f, 0.70f, p.isUlt ? 160 : 120);
+                    }
+                }
                 if (p.isAutoAttack) {
                     if (auto* atk = findChampById(p.ownerId)) {
                         float ls = lifestealRatio(*atk);
@@ -1832,6 +1861,16 @@ void Game::applyDamageToChampion(Champion& target, float dmg, int attackerChampI
         target.shield -= absorbed;
         dmg -= absorbed;
     }
+    if (dmg > 0.0f) {
+        target.hitFlashTimer = 0.10f;
+        if (target.isPlayer && dmg >= 90.0f) {
+            triggerRumble(0.65f, 0.45f, 140);
+        } else if (attackerChampId > 0 && isAbility && dmg >= 100.0f) {
+            if (const auto* atk = findChampById(attackerChampId); atk && atk->isPlayer) {
+                triggerRumble(0.50f, 0.60f, 120);
+            }
+        }
+    }
     target.hp -= dmg;
     if (target.hp <= 0.0f && target.alive) {
         target.alive = false;
@@ -1939,6 +1978,9 @@ void Game::applyDamageToMinion(Minion& m, float dmg, int attackerChampId, bool i
             }
         }
     }
+    if (dmg > 0.0f) {
+        m.hitFlashTimer = 0.10f;
+    }
     m.hp -= dmg;
     if (m.hp <= 0.0f && m.alive) {
         m.alive = false;
@@ -1965,9 +2007,14 @@ void Game::applyDamageToTower(Tower& t, float dmg, int attackerChampId) {
     if (auto* atk = findChampById(attackerChampId)) {
         if (atk->heraldBuffTimer > 0.0f) dmg *= 1.45f;
     }
+    if (dmg > 0.0f) {
+        t.hitFlashTimer = 0.10f;
+    }
     t.hp -= dmg;
     if (t.hp <= 0.0f && t.alive) {
         t.alive = false;
+        triggerCameraShake(10.0f, 0.35f);
+        triggerRumble(0.90f, 0.50f, 240);
         Team killerTeam = (t.team == Team::Blue) ? Team::Red : Team::Blue;
         for (auto& c : champions_) {
             if (c.team == killerTeam) c.gold += 200;
@@ -1997,6 +2044,9 @@ void Game::applyDamageToJungle(JungleCamp& j, float dmg, int attackerChampId, bo
                 }
             }
         }
+    }
+    if (dmg > 0.0f) {
+        j.hitFlashTimer = 0.10f;
     }
     j.hp -= dmg;
     if (j.hp <= 0.0f && j.alive) {
@@ -2182,6 +2232,23 @@ void Game::triggerCooldownDash(Champion& caster) {
     caster.cdW = std::max(0.0f, caster.cdW - shave);
     caster.cdE = std::max(0.0f, caster.cdE - shave);
     caster.cdR = std::max(0.0f, caster.cdR - shave);
+}
+
+void Game::triggerCameraShake(float intensity, float duration) {
+    shakeIntensity_ = std::max(shakeIntensity_, intensity);
+    shakeTimer_ = std::max(shakeTimer_, duration);
+}
+
+void Game::triggerRumble(float lowFreq, float highFreq, uint32_t durationMs) {
+    pendingRumble_.lowFreq = std::max(pendingRumble_.lowFreq, std::clamp(lowFreq, 0.0f, 1.0f));
+    pendingRumble_.highFreq = std::max(pendingRumble_.highFreq, std::clamp(highFreq, 0.0f, 1.0f));
+    pendingRumble_.durationMs = std::max(pendingRumble_.durationMs, durationMs);
+}
+
+RumbleRequest Game::consumeRumble() {
+    RumbleRequest out = pendingRumble_;
+    pendingRumble_ = {};
+    return out;
 }
 
 void Game::applyBoonChoice(Champion& c, BoonId id) {

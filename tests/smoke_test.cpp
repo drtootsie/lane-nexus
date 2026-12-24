@@ -900,6 +900,113 @@ void testEndOfMatchMvpStatLine() {
     assert(defeatGame.lastMatchMvp().statLine.find("11/0/5") != std::string::npos);
 }
 
+void testStickDeadzoneAndCombatFeedback() {
+    // 1. 15% stick deadzone
+    ln::Vec2 small = ln::applyStickDeadzone({0.10f, 0.10f}, 0.15f); // len ~ 0.1414 < 0.15
+    assert(small.x == 0.0f && small.y == 0.0f);
+
+    ln::Vec2 edge = ln::applyStickDeadzone({0.149f, 0.0f}, 0.15f);
+    assert(edge.x == 0.0f && edge.y == 0.0f);
+
+    ln::Vec2 active = ln::applyStickDeadzone({0.575f, 0.0f}, 0.15f); // (0.575 - 0.15) / 0.85 = 0.5
+    assert(std::abs(active.x - 0.5f) < 0.001f && std::abs(active.y) < 0.001f);
+
+    ln::Vec2 full = ln::applyStickDeadzone({1.0f, 0.0f}, 0.15f);
+    assert(std::abs(full.x - 1.0f) < 0.001f);
+
+    // 2. Hit-flash, camera shake & rumble on crit, ultimate, and tower kill
+    ln::Game game;
+    game.startMatch(ln::ChampClass::Vanguard, ln::Lane::Mid);
+    ln::Champion* player = game.mutablePlayer();
+    assert(player != nullptr);
+
+    ln::Champion* enemy = nullptr;
+    for (auto& c : game.mutableChampions()) {
+        if (c.team == ln::Team::Red) {
+            enemy = &c;
+            break;
+        }
+    }
+    assert(enemy != nullptr);
+
+    // Guarantee 100% crit via 4x Crit Edge items
+    player->items[0].id = ln::ItemId::Crit;
+    player->items[1].id = ln::ItemId::Crit;
+    player->items[2].id = ln::ItemId::Crit;
+    player->items[3].id = ln::ItemId::Crit;
+    player->pos = {1800.0f, 1800.0f};
+    player->aaCooldown = 0.0f;
+    enemy->pos = {1830.0f, 1800.0f};
+    enemy->hp = enemy->maxHp;
+    enemy->stunTimer = 2.0f;
+
+    ln::InputState atk;
+    atk.attack = true;
+    bool critTriggered = false;
+    for (int i = 0; i < 16; ++i) {
+        player->aaCooldown = 0.0f;
+        enemy->hp = enemy->maxHp;
+        game.update(0.01f, atk);
+        assert(enemy->hitFlashTimer > 0.0f);
+        if (game.shakeIntensity() > 0.0f) {
+            critTriggered = true;
+            break;
+        }
+    }
+    assert(critTriggered);
+    assert(game.shakeTimer() > 0.0f);
+    ln::RumbleRequest critRumble = game.consumeRumble();
+    assert(critRumble.durationMs > 0);
+    assert(game.pendingRumble().durationMs == 0);
+
+    // Hit-flash and camera shake decay to 0
+    for (int i = 0; i < 20; ++i) {
+        game.update(0.02f, ln::InputState{});
+    }
+    assert(enemy->hitFlashTimer == 0.0f);
+    assert(game.shakeTimer() == 0.0f);
+    assert(game.shakeIntensity() == 0.0f);
+
+    // Ultimate triggers camera shake + rumble
+    player->cdR = 0.0f;
+    player->mana = player->maxMana;
+    ln::InputState ultIn;
+    ultIn.r = true;
+    game.update(0.01f, ultIn);
+    assert(game.shakeIntensity() > 0.0f);
+    assert(game.shakeTimer() > 0.0f);
+    ln::RumbleRequest ultRumble = game.consumeRumble();
+    assert(ultRumble.durationMs > 0);
+
+    // Let shake expire, then destroy an enemy tower -> triggers shake + rumble
+    for (int i = 0; i < 20; ++i) {
+        game.update(0.02f, ln::InputState{});
+    }
+    assert(game.shakeTimer() == 0.0f);
+
+    const ln::Tower* redTower = nullptr;
+    for (const auto& t : game.towers()) {
+        if (t.team == ln::Team::Red && t.tier == 1) {
+            redTower = &t;
+            break;
+        }
+    }
+    assert(redTower != nullptr);
+    // Clear enemy champions/minions near tower and kill it with a strong AA
+    for (auto& c : game.mutableChampions()) {
+        if (c.team == ln::Team::Red) c.pos = {3400.0f, 3400.0f};
+    }
+    player->pos = {redTower->pos.x - 40.0f, redTower->pos.y};
+    player->attackDamage = 5000.0f;
+    player->aaCooldown = 0.0f;
+    game.update(0.01f, atk);
+    assert(!redTower->alive);
+    assert(game.shakeIntensity() >= 10.0f);
+    assert(game.shakeTimer() > 0.0f);
+    ln::RumbleRequest towerRumble = game.consumeRumble();
+    assert(towerRumble.durationMs >= 200);
+}
+
 } // namespace
 
 int main() {
@@ -917,5 +1024,6 @@ int main() {
     testNemesisRivalCrowningAndAvenge();
     testMultiKillBannersAndStreakWindow();
     testEndOfMatchMvpStatLine();
+    testStickDeadzoneAndCombatFeedback();
     return 0;
 }

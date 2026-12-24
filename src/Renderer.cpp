@@ -263,10 +263,18 @@ void Renderer::renderWorld(const Game& game, int winW, int winH) {
     cam_.x = std::clamp(cam_.x, winW * 0.5f, Map::WORLD_SIZE - winW * 0.5f);
     cam_.y = std::clamp(cam_.y, winH * 0.5f, Map::WORLD_SIZE - winH * 0.5f);
 
+    Vec2 viewCam = cam_;
+    if (game.shakeTimer() > 0.0f && game.shakeIntensity() > 0.0f) {
+        float t = game.matchTime();
+        float mag = game.shakeIntensity() * std::min(1.0f, game.shakeTimer() / 0.15f);
+        viewCam.x += std::sin(t * 73.0f) * mag;
+        viewCam.y += std::cos(t * 91.0f) * mag;
+    }
+
     auto toScreen = [&](Vec2 w) -> SDL_Point {
         return {
-            static_cast<int>(w.x - cam_.x + winW * 0.5f),
-            static_cast<int>(w.y - cam_.y + winH * 0.5f)
+            static_cast<int>(w.x - viewCam.x + winW * 0.5f),
+            static_cast<int>(w.y - viewCam.y + winH * 0.5f)
         };
     };
 
@@ -342,7 +350,7 @@ void Renderer::renderWorld(const Game& game, int winW, int winH) {
             setColor(0xA855F766);
             drawCircle(p.x, p.y, static_cast<int>(j.radius + 10));
         }
-        setColor(isBaron ? 0x9333EAFF : 0xD97706FF);
+        setColor(j.hitFlashTimer > 0.0f ? 0xFFFFFFFF : (isBaron ? 0x9333EAFF : 0xD97706FF));
         fillCircle(p.x, p.y, static_cast<int>(j.radius));
         drawBar(p.x - 24, p.y - 36, 48, 6, j.hp / j.maxHp, isBaron ? 0xC084FCFF : 0xFBBF24FF);
         drawText(p.x - 28, p.y + 30, j.name, 2, isBaron ? 0xE9D5FFFF : 0xFCD34DFF);
@@ -360,7 +368,7 @@ void Renderer::renderWorld(const Game& game, int winW, int winH) {
             drawCircle(p.x, p.y, static_cast<int>(t.range));
         }
 
-        setColor(col);
+        setColor(t.hitFlashTimer > 0.0f ? 0xFFFFFFFF : col);
         fillCircle(p.x, p.y, static_cast<int>(t.radius));
         setColor(0xFFFFFFFF);
         drawCircle(p.x, p.y, static_cast<int>(t.radius));
@@ -388,7 +396,7 @@ void Renderer::renderWorld(const Game& game, int winW, int winH) {
         if (m.team != Team::Blue && !game.isVisibleToTeam(m.pos, Team::Blue)) continue;
         SDL_Point p = toScreen(m.pos);
         uint32_t col = (m.team == Team::Blue) ? 0x60A5FAFF : 0xF87171FF;
-        setColor(col);
+        setColor(m.hitFlashTimer > 0.0f ? 0xFFFFFFFF : col);
         if (m.isSuper) {
             SDL_Rect r{p.x - 19, p.y - 19, 38, 38};
             SDL_RenderFillRect(sdl_, &r);
@@ -449,7 +457,7 @@ void Renderer::renderWorld(const Game& game, int winW, int winH) {
             drawCircle(p.x, p.y, static_cast<int>(c.radius + 16));
         }
 
-        setColor(col);
+        setColor(c.hitFlashTimer > 0.0f ? 0xFFFFFFFF : col);
         fillCircle(p.x, p.y, static_cast<int>(c.radius));
         setColor(c.isPlayer ? 0xFACC15FF : 0xFFFFFFFF);
         drawCircle(p.x, p.y, static_cast<int>(c.radius));
