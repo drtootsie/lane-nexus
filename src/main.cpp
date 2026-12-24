@@ -15,13 +15,13 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
     return SDL_WinRTRunApp(SDL_main, nullptr);
 }
 #endif
+#include <algorithm>
 #include <cmath>
 
 namespace {
 
-float axisNorm(Sint16 v) {
-    float f = static_cast<float>(v) / 32767.0f;
-    return (std::abs(f) < 0.18f) ? 0.0f : f;
+float rawAxis(Sint16 v) {
+    return std::clamp(static_cast<float>(v) / 32767.0f, -1.0f, 1.0f);
 }
 
 } // namespace
@@ -244,14 +244,18 @@ int main(int /*argc*/, char* /*argv*/[]) {
         bool dpadLeft = false, dpadRight = false;
 
         if (pad) {
-            float lx = axisNorm(SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTX));
-            float ly = axisNorm(SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTY));
-            if (lx != 0.0f || ly != 0.0f) input.move = {lx, ly};
+            ln::Vec2 leftStick = ln::applyStickDeadzone(
+                {rawAxis(SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTX)),
+                 rawAxis(SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTY))},
+                0.15f);
+            if (leftStick.x != 0.0f || leftStick.y != 0.0f) input.move = leftStick;
 
-            float rx = axisNorm(SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_RIGHTX));
-            float ry = axisNorm(SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_RIGHTY));
-            if (rx != 0.0f || ry != 0.0f) {
-                input.aim = {rx, ry};
+            ln::Vec2 rightStick = ln::applyStickDeadzone(
+                {rawAxis(SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_RIGHTX)),
+                 rawAxis(SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_RIGHTY))},
+                0.15f);
+            if (rightStick.x != 0.0f || rightStick.y != 0.0f) {
+                input.aim = rightStick;
                 input.hasAim = true;
             }
 
@@ -393,6 +397,14 @@ int main(int /*argc*/, char* /*argv*/[]) {
         }
 
         game.update(dt, input);
+        if (pad) {
+            ln::RumbleRequest rumble = game.consumeRumble();
+            if (rumble.durationMs > 0) {
+                Uint16 low = static_cast<Uint16>(std::clamp(rumble.lowFreq, 0.0f, 1.0f) * 65535.0f);
+                Uint16 high = static_cast<Uint16>(std::clamp(rumble.highFreq, 0.0f, 1.0f) * 65535.0f);
+                SDL_GameControllerRumble(pad, low, high, rumble.durationMs);
+            }
+        }
         renderer.render(game, winW, winH);
     }
 

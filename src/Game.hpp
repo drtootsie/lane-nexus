@@ -54,6 +54,10 @@ public:
     const MvpSummary& lastMatchMvp() const { return lastMatchMvp_; }
     bool scoreboardOpen() const { return scoreboardOpen_; }
     int lastMatchXpEarned() const { return lastMatchXpEarned_; }
+    float shakeIntensity() const { return shakeIntensity_; }
+    float shakeTimer() const { return shakeTimer_; }
+    const RumbleRequest& pendingRumble() const { return pendingRumble_; }
+    RumbleRequest consumeRumble();
     int unlockedAchievementCount() const;
     void setSavePath(const std::string& path);
     bool isVisibleToTeam(Vec2 pos, Team team) const;
@@ -122,6 +126,8 @@ private:
     void applyDamageToJungle(JungleCamp& j, float dmg, int attackerChampId, bool isAbility = false);
     void triggerChainLightning(Champion& caster, Vec2 impactPos, int primaryTargetId, float aaDmg);
     void triggerCooldownDash(Champion& caster);
+    void triggerCameraShake(float intensity, float duration);
+    void triggerRumble(float lowFreq, float highFreq, uint32_t durationMs);
     void applyBoonChoice(Champion& c, BoonId id);
     void updateStealth();
     void awardXpNear(Vec2 pos, Team team, float amount);
@@ -161,6 +167,9 @@ private:
     int matchEpicsSlain_ = 0;
     int matchRedTowersDown_ = 0;
     int lastMatchXpEarned_ = 0;
+    float shakeIntensity_ = 0.0f;
+    float shakeTimer_ = 0.0f;
+    RumbleRequest pendingRumble_{};
     std::string savePath_;
     std::string careerPath_;
     CareerStats career_;
