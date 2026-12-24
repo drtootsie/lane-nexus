@@ -21,17 +21,27 @@ enum class MatchMode : uint8_t {
     Mode4v4 = 2
 };
 
+enum class BotDifficulty : uint8_t {
+    Casual = 0,
+    Normal = 1,
+    Hard = 2
+};
+
 class Game {
 public:
     Game();
 
     void startMatch(ChampClass playerClass, Lane playerLane);
     void startMatch(ChampClass playerClass, Lane playerLane, MatchMode mode);
+    void startMatch(ChampClass playerClass, Lane playerLane, MatchMode mode,
+                    BotDifficulty diff, MapVariant mapVar);
     void returnToTitle();
     void update(float dt, const InputState& input);
 
     GamePhase phase() const { return phase_; }
     MatchMode matchMode() const { return matchMode_; }
+    BotDifficulty botDifficulty() const { return botDifficulty_; }
+    MapVariant mapVariant() const { return map_.variant(); }
     int titleCursor() const { return titleCursor_; }
     bool pauseOpen() const { return pauseOpen_; }
     int pauseCursor() const { return pauseCursor_; }
@@ -94,6 +104,8 @@ public:
     ChampClass selectedClass = ChampClass::Vanguard;
     Lane selectedLane = Lane::Mid;
     MatchMode selectedMode = MatchMode::Mode3v3;
+    BotDifficulty selectedDifficulty = BotDifficulty::Normal;
+    MapVariant selectedMap = MapVariant::Classic;
 
 private:
     void spawnChampion(bool isPlayer, Team team, Lane lane, ChampClass cls, bool isJungler = false);
@@ -151,6 +163,7 @@ private:
     Map map_;
     GamePhase phase_ = GamePhase::Title;
     MatchMode matchMode_ = MatchMode::Mode4v4;
+    BotDifficulty botDifficulty_ = BotDifficulty::Normal;
     int titleCursor_ = 0;
     bool pauseOpen_ = false;
     int pauseCursor_ = 0;
