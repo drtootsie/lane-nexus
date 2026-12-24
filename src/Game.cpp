@@ -217,8 +217,10 @@ void Game::update(float dt, const InputState& input) {
     if (phase_ == GamePhase::Title) {
         if (input.menuCycle != 0) {
             titleCursor_ = (titleCursor_ + (input.menuCycle % 3) + 3) % 3;
+            pushSound(SoundEvent::UiMove);
         }
         if (input.menuConfirm) {
+            pushSound(SoundEvent::UiConfirm);
             if (titleCursor_ == 0) {
                 selectedMode = MatchMode::Mode3v3;
                 startMatch(selectedClass, selectedLane, selectedMode);
@@ -242,8 +244,10 @@ void Game::update(float dt, const InputState& input) {
     if (phase_ == GamePhase::Victory || phase_ == GamePhase::Defeat) {
         if (input.menuCycle != 0) {
             endCursor_ = (endCursor_ + (input.menuCycle % 3) + 3) % 3;
+            pushSound(SoundEvent::UiMove);
         }
         if (input.menuConfirm) {
+            pushSound(SoundEvent::UiConfirm);
             if (endCursor_ == 0) {
                 startMatch(selectedClass, selectedLane, matchMode_);
             } else if (endCursor_ == 1) {
@@ -260,19 +264,31 @@ void Game::update(float dt, const InputState& input) {
     if (pauseOpen_) {
         if (input.pauseToggle || input.menuBack) {
             pauseOpen_ = false;
+            pushSound(SoundEvent::UiMove);
             return;
         }
         if (input.menuCycle != 0) {
-            pauseCursor_ = (pauseCursor_ + (input.menuCycle % 3) + 3) % 3;
+            pauseCursor_ = (pauseCursor_ + (input.menuCycle % 5) + 5) % 5;
+            pushSound(SoundEvent::UiMove);
         }
         if (input.menuConfirm) {
+            pushSound(SoundEvent::UiConfirm);
             if (pauseCursor_ == 0) {
                 pauseOpen_ = false;
             } else if (pauseCursor_ == 1) {
                 pauseOpen_ = false;
                 startMatch(selectedClass, selectedLane, matchMode_);
-            } else {
+            } else if (pauseCursor_ == 2) {
                 returnToTitle();
+            } else if (pauseCursor_ == 3) {
+                if (audioSettings_.sfxVolumePct >= 100) audioSettings_.sfxVolumePct = 0;
+                else if (audioSettings_.sfxVolumePct == 0) audioSettings_.sfxVolumePct = 50;
+                else audioSettings_.sfxVolumePct = 100;
+            } else {
+                if (audioSettings_.bgmVolumePct == 60) audioSettings_.bgmVolumePct = 100;
+                else if (audioSettings_.bgmVolumePct >= 100) audioSettings_.bgmVolumePct = 0;
+                else if (audioSettings_.bgmVolumePct == 0) audioSettings_.bgmVolumePct = 30;
+                else audioSettings_.bgmVolumePct = 60;
             }
         }
         return;
@@ -842,6 +858,7 @@ void Game::computeAiInput(const Champion& c, InputState& out) {
 
 void Game::performAutoAttack(Champion& c) {
     c.aaCooldown = 1.0f / std::max(0.4f, c.attackSpeed);
+    if (c.isPlayer) pushSound(SoundEvent::AutoAttack);
     float aaDmg = (c.attackDamage * (c.drakeBuffTimer > 0.0f ? 1.15f : 1.0f) +
                    (c.redBuffTimer > 0.0f ? 22.0f : 0.0f)) *
                   (c.ddTimer > 0.0f ? 1.85f : 1.0f);
@@ -967,6 +984,7 @@ void Game::castQ(Champion& c) {
     if (c.mana < 40.0f) return;
     c.mana -= 40.0f;
     c.cdQ = c.maxCdQ;
+    if (c.isPlayer) pushSound(SoundEvent::AbilityQ);
 
     if (c.archetype == ChampClass::Vanguard ||
         c.archetype == ChampClass::Shadow ||
@@ -1064,6 +1082,7 @@ void Game::castW(Champion& c) {
     if (c.mana < 50.0f) return;
     c.mana -= 50.0f;
     c.cdW = c.maxCdW;
+    if (c.isPlayer) pushSound(SoundEvent::AbilityW);
 
     if (c.archetype == ChampClass::Vanguard ||
         c.archetype == ChampClass::Shadow ||
@@ -1104,6 +1123,7 @@ void Game::castE(Champion& c) {
     if (c.mana < 55.0f) return;
     c.mana -= 55.0f;
     c.cdE = c.maxCdE;
+    if (c.isPlayer) pushSound(SoundEvent::AbilityE);
 
     if (c.archetype == ChampClass::Vanguard ||
         c.archetype == ChampClass::Shadow ||
@@ -1169,6 +1189,7 @@ void Game::castR(Champion& c) {
     c.mana -= 80.0f;
     c.cdR = c.maxCdR;
     if (c.isPlayer) {
+        pushSound(SoundEvent::AbilityR);
         triggerCameraShake(6.5f, 0.22f);
         triggerRumble(0.75f, 0.65f, 180);
     }
@@ -1517,6 +1538,7 @@ void Game::tryBuyItem(Champion& c, ItemId id) {
         c.attackDamage += 22.0f;
     }
     addPopup(c.pos, "+" + itemName(id), 0xFACC15FF);
+    if (c.isPlayer) pushSound(SoundEvent::ShopBuy);
 }
 
 void Game::useActiveItem(Champion& c, int activeIndex) {
@@ -1965,17 +1987,20 @@ void Game::applyDamageToChampion(Champion& target, float dmg, int attackerChampI
     }
     if (dmg > 0.0f) {
         target.hitFlashTimer = 0.10f;
-        if (target.isPlayer && dmg >= 90.0f) {
-            triggerRumble(0.65f, 0.45f, 140);
-        } else if (attackerChampId > 0 && isAbility && dmg >= 100.0f) {
+        if (target.isPlayer) {
+            pushSound(SoundEvent::HitImpact);
+            if (dmg >= 90.0f) triggerRumble(0.65f, 0.45f, 140);
+        } else if (attackerChampId > 0) {
             if (const auto* atk = findChampById(attackerChampId); atk && atk->isPlayer) {
-                triggerRumble(0.50f, 0.60f, 120);
+                pushSound(SoundEvent::HitImpact);
+                if (isAbility && dmg >= 100.0f) triggerRumble(0.50f, 0.60f, 120);
             }
         }
     }
     target.hp -= dmg;
     if (target.hp <= 0.0f && target.alive) {
         target.alive = false;
+        pushSound(SoundEvent::ChampKill);
         target.deaths++;
         target.multiKillCount = 0;
         target.multiKillTimer = 0.0f;
@@ -2115,6 +2140,7 @@ void Game::applyDamageToTower(Tower& t, float dmg, int attackerChampId) {
     t.hp -= dmg;
     if (t.hp <= 0.0f && t.alive) {
         t.alive = false;
+        pushSound(SoundEvent::TowerDestroy);
         triggerCameraShake(10.0f, 0.35f);
         triggerRumble(0.90f, 0.50f, 240);
         Team killerTeam = (t.team == Team::Blue) ? Team::Red : Team::Blue;
@@ -2261,6 +2287,7 @@ void Game::awardXpNear(Vec2 pos, Team team, float amount) {
             while (c.xp >= c.xpToNext && c.level < 18) {
                 c.xp -= c.xpToNext;
                 c.level++;
+                if (c.isPlayer) pushSound(SoundEvent::LevelUp);
                 c.xpToNext += 45.0f;
                 c.maxHp += 65.0f;
                 c.hp += 65.0f;
@@ -2352,6 +2379,18 @@ void Game::triggerRumble(float lowFreq, float highFreq, uint32_t durationMs) {
 RumbleRequest Game::consumeRumble() {
     RumbleRequest out = pendingRumble_;
     pendingRumble_ = {};
+    return out;
+}
+
+void Game::pushSound(SoundEvent ev) {
+    if (pendingSounds_.size() < 32) {
+        pendingSounds_.push_back(ev);
+    }
+}
+
+std::vector<SoundEvent> Game::consumeSounds() {
+    std::vector<SoundEvent> out;
+    out.swap(pendingSounds_);
     return out;
 }
 
@@ -2637,6 +2676,7 @@ MvpSummary Game::computeMvp(Team winningTeam) const {
 void Game::recordMatchEnd(bool victory) {
     if (matchRecorded_) return;
     matchRecorded_ = true;
+    pushSound(victory ? SoundEvent::Victory : SoundEvent::Defeat);
 
     lastMatchMvp_ = computeMvp(victory ? Team::Blue : Team::Red);
 

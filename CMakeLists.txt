@@ -12,6 +12,7 @@ set(SOURCES
     src/Map.cpp
     src/Game.cpp
     src/Renderer.cpp
+    src/Audio.cpp
 )
 
 if(CMAKE_SYSTEM_NAME STREQUAL "WindowsStore")

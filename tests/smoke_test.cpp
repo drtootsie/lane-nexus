@@ -1322,6 +1322,62 @@ void testAchievementsJsonStoreAndTriggers() {
     std::remove(careerPath.c_str());
 }
 
+void testSoundEventsAndPauseAudioSettings() {
+    ln::Game game;
+
+    ln::InputState down;
+    down.menuCycle = 1;
+    game.update(0.02f, down);
+    auto sounds = game.consumeSounds();
+    assert(!sounds.empty() && sounds.front() == ln::SoundEvent::UiMove);
+    assert(game.consumeSounds().empty());
+
+    ln::InputState confirm;
+    confirm.menuConfirm = true;
+    game.update(0.02f, confirm);
+    sounds = game.consumeSounds();
+    assert(!sounds.empty() && sounds.front() == ln::SoundEvent::UiConfirm);
+
+    // Pause menu SFX (index 3) and BGM (index 4) volume cycling
+    ln::InputState pause;
+    pause.pauseToggle = true;
+    game.update(0.02f, pause);
+    assert(game.pauseOpen());
+    assert(game.audioSettings().sfxVolumePct == 100);
+    assert(game.audioSettings().bgmVolumePct == 60);
+
+    for (int i = 0; i < 3; ++i) game.update(0.02f, down);
+    assert(game.pauseCursor() == 3);
+    game.update(0.02f, confirm);
+    assert(game.audioSettings().sfxVolumePct == 0);
+    game.update(0.02f, confirm);
+    assert(game.audioSettings().sfxVolumePct == 50);
+    game.update(0.02f, confirm);
+    assert(game.audioSettings().sfxVolumePct == 100);
+
+    game.update(0.02f, down);
+    assert(game.pauseCursor() == 4);
+    game.update(0.02f, confirm);
+    assert(game.audioSettings().bgmVolumePct == 100);
+    game.update(0.02f, confirm);
+    assert(game.audioSettings().bgmVolumePct == 0);
+
+    // Resume and verify player Q ability emits AbilityQ sound
+    game.update(0.02f, pause);
+    assert(!game.pauseOpen());
+    (void)game.consumeSounds();
+
+    ln::InputState castQ;
+    castQ.q = true;
+    game.update(0.02f, castQ);
+    sounds = game.consumeSounds();
+    bool sawQ = false;
+    for (auto s : sounds) {
+        if (s == ln::SoundEvent::AbilityQ) sawQ = true;
+    }
+    assert(sawQ);
+}
+
 } // namespace
 
 int main() {
@@ -1343,5 +1399,6 @@ int main() {
     testStickDeadzoneAndCombatFeedback();
     testTitleScreenPauseMenuAndRematchFlow();
     testAchievementsJsonStoreAndTriggers();
+    testSoundEventsAndPauseAudioSettings();
     return 0;
 }

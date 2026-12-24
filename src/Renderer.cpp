@@ -1104,8 +1104,8 @@ void Renderer::renderPauseMenu(const Game& game, int winW, int winH) {
     setColor(0x020617B8);
     SDL_RenderFillRect(sdl_, &dim);
 
-    const int w = 420;
-    const int h = 280;
+    const int w = 440;
+    const int h = 382;
     const int sx = (winW - w) / 2;
     const int sy = (winH - h) / 2;
 
@@ -1117,17 +1117,24 @@ void Renderer::renderPauseMenu(const Game& game, int winW, int winH) {
 
     drawText(sx + w / 2 - 58, sy + 20, "PAUSED", 4, 0xFACC15FF);
 
-    const char* labels[3] = {"RESUME", "RESTART MATCH", "QUIT TO TITLE"};
-    for (int i = 0; i < 3; ++i) {
-        int by = sy + 76 + i * 54;
+    const auto& audio = game.audioSettings();
+    const std::string labels[5] = {
+        "RESUME",
+        "RESTART MATCH",
+        "QUIT TO TITLE",
+        "SFX VOLUME: " + std::to_string(audio.sfxVolumePct) + "%",
+        "BGM VOLUME: " + std::to_string(audio.bgmVolumePct) + "%"
+    };
+    for (int i = 0; i < 5; ++i) {
+        int by = sy + 72 + i * 52;
         bool sel = (game.pauseCursor() == i);
         SDL_Rect btn{sx + 36, by, w - 72, 42};
         setColor(sel ? 0x1E3A8AFF : 0x1E293BFF);
         SDL_RenderFillRect(sdl_, &btn);
         setColor(sel ? 0xFACC15FF : 0x475569FF);
         SDL_RenderDrawRect(sdl_, &btn);
-        std::string txt = (sel ? "> " : "  ") + std::string(labels[i]);
-        drawText(sx + 64, by + 13, txt, 2, sel ? 0xFACC15FF : 0xE2E8F0FF);
+        std::string txt = (sel ? "> " : "  ") + labels[i];
+        drawText(sx + 58, by + 13, txt, 2, sel ? 0xFACC15FF : 0xE2E8F0FF);
     }
 
     drawText(sx + 34, sy + h - 26, "A/ENTER: SELECT   B/ESC: RESUME", 2, 0x94A3B8FF);
