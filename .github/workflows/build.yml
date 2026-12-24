@@ -40,14 +40,29 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install SDL2
-        run: sudo apt-get update && sudo apt-get install -y cmake pkg-config libsdl2-dev
+        run: sudo apt-get update && sudo apt-get install -y cmake pkg-config libsdl2-dev zip
       - name: Configure & Build
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j
+      - name: Package PortMaster Bundle
+        run: |
+          mkdir -p portmaster-dist/lanenexus
+          cp "portmaster/Lane Nexus.sh" portmaster-dist/
+          chmod +x "portmaster-dist/Lane Nexus.sh"
+          cp portmaster/lanenexus/port.json portmaster-dist/lanenexus/
+          cp portmaster/lanenexus/gameinfo.xml portmaster-dist/lanenexus/
+          cp build/lane_nexus portmaster-dist/lanenexus/lane_nexus.aarch64
+          chmod +x portmaster-dist/lanenexus/lane_nexus.aarch64
+          (cd portmaster-dist && zip -r ../lane-nexus-portmaster-aarch64.zip .)
       - uses: actions/upload-artifact@v4
         with:
           retention-days: 3
           name: lane-nexus-linux-arm64
           path: build/lane_nexus
+      - uses: actions/upload-artifact@v4
+        with:
+          retention-days: 3
+          name: lane-nexus-portmaster-aarch64
+          path: lane-nexus-portmaster-aarch64.zip
 
   build-windows:
     if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))) || github.event_name == 'workflow_dispatch'

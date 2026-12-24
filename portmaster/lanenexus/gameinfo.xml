@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<gameList>
+  <game>
+    <path>./Lane Nexus.sh</path>
+    <name>Lane Nexus</name>
+    <desc>3-Lane controller-first MOBA with 6 champions, 3v3/5v5 modes, Casual/Normal/Hard AI, and Classic/Blitz Arena maps.</desc>
+    <developer>Pepper Pancoast</developer>
+    <publisher>Pepper Pancoast</publisher>
+    <genre>Action / Strategy</genre>
+    <players>1</players>
+  </game>
+</gameList>
