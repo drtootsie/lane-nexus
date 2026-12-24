@@ -63,7 +63,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
 
     ln::Game game;
     if (char* pref = SDL_GetPrefPath("LaneNexus", "LaneNexus")) {
-        game.setSavePath(std::string(pref) + "achievements.txt");
+        game.setSavePath(std::string(pref) + "achievements.json");
         SDL_free(pref);
     }
     ln::Renderer renderer(sdl);

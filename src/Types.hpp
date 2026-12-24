@@ -279,6 +279,7 @@ struct AchievementToast {
     std::string title;
     std::string desc;
     float timer = 4.0f;
+    float maxTimer = 4.0f;
 };
 
 struct AnnouncerBanner {
