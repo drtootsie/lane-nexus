@@ -58,6 +58,9 @@ public:
     float shakeTimer() const { return shakeTimer_; }
     const RumbleRequest& pendingRumble() const { return pendingRumble_; }
     RumbleRequest consumeRumble();
+    const AudioSettings& audioSettings() const { return audioSettings_; }
+    const std::vector<SoundEvent>& pendingSounds() const { return pendingSounds_; }
+    std::vector<SoundEvent> consumeSounds();
     int unlockedAchievementCount() const;
     void setSavePath(const std::string& path);
     bool isVisibleToTeam(Vec2 pos, Team team) const;
@@ -128,6 +131,7 @@ private:
     void triggerCooldownDash(Champion& caster);
     void triggerCameraShake(float intensity, float duration);
     void triggerRumble(float lowFreq, float highFreq, uint32_t durationMs);
+    void pushSound(SoundEvent ev);
     void applyBoonChoice(Champion& c, BoonId id);
     void updateStealth();
     void awardXpNear(Vec2 pos, Team team, float amount);
@@ -170,6 +174,8 @@ private:
     float shakeIntensity_ = 0.0f;
     float shakeTimer_ = 0.0f;
     RumbleRequest pendingRumble_{};
+    AudioSettings audioSettings_{};
+    std::vector<SoundEvent> pendingSounds_;
     std::string savePath_;
     std::string careerPath_;
     CareerStats career_;

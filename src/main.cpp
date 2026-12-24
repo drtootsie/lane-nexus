@@ -1,3 +1,4 @@
+#include "Audio.hpp"
 #include "Game.hpp"
 #include "Renderer.hpp"
 #if __has_include(<SDL2/SDL.h>)
@@ -67,6 +68,8 @@ int main(int /*argc*/, char* /*argv*/[]) {
         SDL_free(pref);
     }
     ln::Renderer renderer(sdl);
+    ln::AudioEngine audio;
+    audio.init();
 
     bool running = true;
     bool fullscreen = false;
@@ -397,6 +400,11 @@ int main(int /*argc*/, char* /*argv*/[]) {
         }
 
         game.update(dt, input);
+        audio.setSettings(game.audioSettings());
+        audio.setInMatch(game.phase() == ln::GamePhase::Playing && !game.pauseOpen());
+        for (ln::SoundEvent sev : game.consumeSounds()) {
+            audio.play(sev);
+        }
         if (pad) {
             ln::RumbleRequest rumble = game.consumeRumble();
             if (rumble.durationMs > 0) {
@@ -408,6 +416,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
         renderer.render(game, winW, winH);
     }
 
+    audio.shutdown();
     if (pad) SDL_GameControllerClose(pad);
     SDL_DestroyRenderer(sdl);
     SDL_DestroyWindow(window);

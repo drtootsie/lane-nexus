@@ -49,6 +49,29 @@ struct RumbleRequest {
     uint32_t durationMs = 0;
 };
 
+enum class SoundEvent : uint8_t {
+    UiMove = 0,
+    UiConfirm,
+    AutoAttack,
+    HitImpact,
+    AbilityQ,
+    AbilityW,
+    AbilityE,
+    AbilityR,
+    TowerShot,
+    TowerDestroy,
+    ChampKill,
+    LevelUp,
+    ShopBuy,
+    Victory,
+    Defeat
+};
+
+struct AudioSettings {
+    int sfxVolumePct = 100; // 0, 50, 100
+    int bgmVolumePct = 60;  // 0, 30, 60, 100
+};
+
 enum class Team : uint8_t { Blue = 0, Red = 1, Neutral = 2 };
 enum class Lane : uint8_t { Top = 0, Mid = 1, Bot = 2 };
 enum class ChampClass : uint8_t {
