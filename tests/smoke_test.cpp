@@ -900,6 +900,130 @@ void testEndOfMatchMvpStatLine() {
     assert(defeatGame.lastMatchMvp().statLine.find("11/0/5") != std::string::npos);
 }
 
+void testTitleScreenPauseMenuAndRematchFlow() {
+    // 1. Title screen starts at cursor 0 (3v3)
+    ln::Game game;
+    assert(game.phase() == ln::GamePhase::Title);
+    assert(game.titleCursor() == 0);
+
+    // Cycle to Champion Select (2), confirm, then back out to Title
+    ln::InputState down;
+    down.menuCycle = 1;
+    game.update(0.02f, down);
+    assert(game.titleCursor() == 1);
+    game.update(0.02f, down);
+    assert(game.titleCursor() == 2);
+
+    ln::InputState confirm;
+    confirm.menuConfirm = true;
+    game.update(0.02f, confirm);
+    assert(game.phase() == ln::GamePhase::ChampSelect);
+
+    ln::InputState back;
+    back.menuBack = true;
+    game.update(0.02f, back);
+    assert(game.phase() == ln::GamePhase::Title);
+
+    // Confirm 3v3 Quick Match (wrap back to 0)
+    game.update(0.02f, down);
+    assert(game.titleCursor() == 0);
+    game.update(0.02f, confirm);
+    assert(game.phase() == ln::GamePhase::Playing);
+    assert(game.matchMode() == ln::MatchMode::Mode3v3);
+    int blue3 = 0, red3 = 0;
+    for (const auto& c : game.champions()) {
+        if (c.team == ln::Team::Blue) blue3++;
+        else if (c.team == ln::Team::Red) red3++;
+    }
+    assert(blue3 == 3 && red3 == 3);
+
+    // 2. Pause menu: freeze simulation, Resume, Restart, Quit
+    game.update(0.25f, ln::InputState{});
+    const float timeBeforePause = game.matchTime();
+    assert(timeBeforePause > 0.2f);
+
+    ln::InputState pause;
+    pause.pauseToggle = true;
+    game.update(0.02f, pause);
+    assert(game.pauseOpen());
+    assert(game.pauseCursor() == 0);
+
+    // Simulation does not advance while paused
+    game.update(0.5f, ln::InputState{});
+    assert(std::abs(game.matchTime() - timeBeforePause) < 0.0001f);
+
+    // Resume (cursor 0)
+    game.update(0.02f, confirm);
+    assert(!game.pauseOpen());
+    game.update(0.1f, ln::InputState{});
+    assert(game.matchTime() > timeBeforePause);
+
+    // Re-open pause, cycle to Restart (1) and confirm
+    game.update(0.02f, pause);
+    game.update(0.02f, down);
+    assert(game.pauseCursor() == 1);
+    game.update(0.02f, confirm);
+    assert(!game.pauseOpen());
+    assert(game.phase() == ln::GamePhase::Playing);
+    assert(game.matchMode() == ln::MatchMode::Mode3v3);
+    assert(game.matchTime() < 0.05f);
+
+    // Re-open pause, cycle to Quit (2) and confirm -> returns to Title
+    game.update(0.02f, pause);
+    game.update(0.02f, down);
+    game.update(0.02f, down);
+    assert(game.pauseCursor() == 2);
+    game.update(0.02f, confirm);
+    assert(!game.pauseOpen());
+    assert(game.phase() == ln::GamePhase::Title);
+
+    // 3. Start 5v5 Classic from Title Screen (cursor 1)
+    game.update(0.02f, down); // 0 -> 1? Wait: titleCursor_ persisted at 0, so down moves to 1
+    if (game.titleCursor() != 1) {
+        while (game.titleCursor() != 1) game.update(0.02f, down);
+    }
+    game.update(0.02f, confirm);
+    assert(game.phase() == ln::GamePhase::Playing);
+    assert(game.matchMode() == ln::MatchMode::Mode5v5);
+    int blue5 = 0, red5 = 0;
+    for (const auto& c : game.champions()) {
+        if (c.team == ln::Team::Blue) blue5++;
+        else if (c.team == ln::Team::Red) red5++;
+    }
+    assert(blue5 == 5 && red5 == 5);
+
+    // 4. Victory/Defeat Rematch button
+    ln::Champion* player = game.mutablePlayer();
+    assert(player != nullptr);
+    for (auto& c : game.mutableChampions()) {
+        if (c.team == ln::Team::Red) c.pos = {400.0f, 3200.0f};
+    }
+    for (const auto& t : game.towers()) {
+        if (t.team == ln::Team::Red && t.tier == 4) {
+            player->pos = {t.pos.x - 60.0f, t.pos.y};
+            player->attackDamage = 10000.0f;
+            player->aaCooldown = 0.0f;
+            break;
+        }
+    }
+    ln::InputState atk;
+    atk.attack = true;
+    atk.aim = {1.0f, 0.0f};
+    atk.hasAim = true;
+    game.update(0.05f, atk);
+    for (int i = 0; i < 20 && game.phase() == ln::GamePhase::Playing; ++i) {
+        game.update(0.05f, ln::InputState{});
+    }
+    assert(game.phase() == ln::GamePhase::Victory);
+    assert(game.endCursor() == 0); // Rematch pre-selected
+
+    // Confirm Rematch -> restarts in 5v5 mode
+    game.update(0.02f, confirm);
+    assert(game.phase() == ln::GamePhase::Playing);
+    assert(game.matchMode() == ln::MatchMode::Mode5v5);
+    assert(game.matchTime() < 0.05f);
+}
+
 void testAchievementsJsonStoreAndTriggers() {
     const std::string achPath = "/tmp/lane_nexus_test_achievements.json";
     const std::string careerPath = "/tmp/lane_nexus_test_career.txt";
@@ -1052,6 +1176,7 @@ int main() {
     testNemesisRivalCrowningAndAvenge();
     testMultiKillBannersAndStreakWindow();
     testEndOfMatchMvpStatLine();
+    testTitleScreenPauseMenuAndRematchFlow();
     testAchievementsJsonStoreAndTriggers();
     return 0;
 }

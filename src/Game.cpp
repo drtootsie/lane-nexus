@@ -15,9 +15,17 @@ Game::Game() {
 }
 
 void Game::startMatch(ChampClass playerClass, Lane playerLane) {
+    startMatch(playerClass, playerLane, MatchMode::Mode4v4);
+}
+
+void Game::startMatch(ChampClass playerClass, Lane playerLane, MatchMode mode) {
     selectedClass = playerClass;
     selectedLane = playerLane;
+    matchMode_ = mode;
     phase_ = GamePhase::Playing;
+    pauseOpen_ = false;
+    pauseCursor_ = 0;
+    endCursor_ = 0;
     matchTime_ = 0.0f;
     waveTimer_ = 2.0f;
     runeTimer_ = 20.0f;
@@ -59,13 +67,31 @@ void Game::startMatch(ChampClass playerClass, Lane playerLane) {
         aiIdx++;
     }
 
-    // Spawn Red Team (3 lane AI champions + 1 AI Jungler) + Blue AI Jungler
-    spawnChampion(false, Team::Blue, Lane::Mid,
-                  static_cast<ChampClass>((static_cast<int>(playerClass) + 4) % 6), true);
+    // Spawn Red Team (3 lane AI champions) + optional Jungler (4v4/5v5) + Support (5v5)
+    if (mode != MatchMode::Mode3v3) {
+        spawnChampion(false, Team::Blue, Lane::Mid,
+                      static_cast<ChampClass>((static_cast<int>(playerClass) + 4) % 6), true);
+    }
+    if (mode == MatchMode::Mode5v5) {
+        spawnChampion(false, Team::Blue, Lane::Bot,
+                      static_cast<ChampClass>((static_cast<int>(playerClass) + 3) % 6));
+    }
     spawnChampion(false, Team::Red, Lane::Top, ChampClass::Titan);
     spawnChampion(false, Team::Red, Lane::Mid, ChampClass::Arcanist);
     spawnChampion(false, Team::Red, Lane::Bot, ChampClass::Frost);
-    spawnChampion(false, Team::Red, Lane::Mid, ChampClass::Shadow, true);
+    if (mode != MatchMode::Mode3v3) {
+        spawnChampion(false, Team::Red, Lane::Mid, ChampClass::Shadow, true);
+    }
+    if (mode == MatchMode::Mode5v5) {
+        spawnChampion(false, Team::Red, Lane::Bot, ChampClass::Vanguard);
+    }
+}
+
+void Game::returnToTitle() {
+    phase_ = GamePhase::Title;
+    pauseOpen_ = false;
+    pauseCursor_ = 0;
+    scoreboardOpen_ = false;
 }
 
 void Game::spawnChampion(bool isPlayer, Team team, Lane lane, ChampClass cls, bool isJungler) {
@@ -185,7 +211,80 @@ int Game::redTowersLeft() const {
 }
 
 void Game::update(float dt, const InputState& input) {
+    if (phase_ == GamePhase::Title) {
+        if (input.menuCycle != 0) {
+            titleCursor_ = (titleCursor_ + (input.menuCycle % 3) + 3) % 3;
+        }
+        if (input.menuConfirm) {
+            if (titleCursor_ == 0) {
+                selectedMode = MatchMode::Mode3v3;
+                startMatch(selectedClass, selectedLane, selectedMode);
+            } else if (titleCursor_ == 1) {
+                selectedMode = MatchMode::Mode5v5;
+                startMatch(selectedClass, selectedLane, selectedMode);
+            } else {
+                phase_ = GamePhase::ChampSelect;
+            }
+        }
+        return;
+    }
+
+    if (phase_ == GamePhase::ChampSelect) {
+        if (input.menuBack) {
+            returnToTitle();
+        }
+        return;
+    }
+
+    if (phase_ == GamePhase::Victory || phase_ == GamePhase::Defeat) {
+        if (input.menuCycle != 0) {
+            endCursor_ = (endCursor_ + (input.menuCycle % 3) + 3) % 3;
+        }
+        if (input.menuConfirm) {
+            if (endCursor_ == 0) {
+                startMatch(selectedClass, selectedLane, matchMode_);
+            } else if (endCursor_ == 1) {
+                phase_ = GamePhase::ChampSelect;
+            } else {
+                returnToTitle();
+            }
+        }
+        return;
+    }
+
     if (phase_ != GamePhase::Playing) return;
+
+    if (pauseOpen_) {
+        if (input.pauseToggle || input.menuBack) {
+            pauseOpen_ = false;
+            return;
+        }
+        if (input.menuCycle != 0) {
+            pauseCursor_ = (pauseCursor_ + (input.menuCycle % 3) + 3) % 3;
+        }
+        if (input.menuConfirm) {
+            if (pauseCursor_ == 0) {
+                pauseOpen_ = false;
+            } else if (pauseCursor_ == 1) {
+                pauseOpen_ = false;
+                startMatch(selectedClass, selectedLane, matchMode_);
+            } else {
+                returnToTitle();
+            }
+        }
+        return;
+    }
+
+    if (input.pauseToggle) {
+        pauseOpen_ = true;
+        pauseCursor_ = 0;
+        scoreboardOpen_ = false;
+        if (Champion* p = mutablePlayer()) {
+            p->shopOpen = false;
+            p->tpSelecting = false;
+        }
+        return;
+    }
 
     if (input.scoreboardToggle) {
         scoreboardOpen_ = !scoreboardOpen_;
@@ -265,6 +364,7 @@ void Game::update(float dt, const InputState& input) {
     for (const auto& t : towers_) {
         if (t.tier == 4 && !t.alive) {
             phase_ = (t.team == Team::Red) ? GamePhase::Victory : GamePhase::Defeat;
+            endCursor_ = 0;
             if (phase_ == GamePhase::Victory) {
                 unlockAchievement("5v5_victor");
             }
