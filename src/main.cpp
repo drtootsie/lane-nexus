@@ -121,9 +121,19 @@ int main(int /*argc*/, char* /*argv*/[]) {
                                                 ? ln::MatchMode::Mode5v5
                                                 : ln::MatchMode::Mode3v3;
                     }
+                    if (sym == SDLK_d) {
+                        game.selectedDifficulty = static_cast<ln::BotDifficulty>(
+                            (static_cast<int>(game.selectedDifficulty) + 1) % 3);
+                    }
+                    if (sym == SDLK_v || sym == SDLK_TAB) {
+                        game.selectedMap = (game.selectedMap == ln::MapVariant::Classic)
+                                               ? ln::MapVariant::Blitz
+                                               : ln::MapVariant::Classic;
+                    }
                     if (sym == SDLK_ESCAPE) menuEv.menuBack = true;
                     if (sym == SDLK_RETURN || sym == SDLK_SPACE) {
-                        game.startMatch(game.selectedClass, game.selectedLane, game.selectedMode);
+                        game.startMatch(game.selectedClass, game.selectedLane, game.selectedMode,
+                                        game.selectedDifficulty, game.selectedMap);
                     }
                 } else if (game.phase() == ln::GamePhase::Victory || game.phase() == ln::GamePhase::Defeat) {
                     if (sym == SDLK_LEFT || sym == SDLK_UP || sym == SDLK_a || sym == SDLK_w) menuEv.menuCycle = -1;
@@ -170,9 +180,19 @@ int main(int /*argc*/, char* /*argv*/[]) {
                                                 ? ln::MatchMode::Mode5v5
                                                 : ln::MatchMode::Mode3v3;
                     }
+                    if (btn == SDL_CONTROLLER_BUTTON_Y) {
+                        game.selectedDifficulty = static_cast<ln::BotDifficulty>(
+                            (static_cast<int>(game.selectedDifficulty) + 1) % 3);
+                    }
+                    if (btn == SDL_CONTROLLER_BUTTON_X) {
+                        game.selectedMap = (game.selectedMap == ln::MapVariant::Classic)
+                                               ? ln::MapVariant::Blitz
+                                               : ln::MapVariant::Classic;
+                    }
                     if (btn == SDL_CONTROLLER_BUTTON_B) menuEv.menuBack = true;
                     if (btn == SDL_CONTROLLER_BUTTON_A || btn == SDL_CONTROLLER_BUTTON_START) {
-                        game.startMatch(game.selectedClass, game.selectedLane, game.selectedMode);
+                        game.startMatch(game.selectedClass, game.selectedLane, game.selectedMode,
+                                        game.selectedDifficulty, game.selectedMap);
                     }
                 } else if (game.phase() == ln::GamePhase::Victory || game.phase() == ln::GamePhase::Defeat) {
                     if (btn == SDL_CONTROLLER_BUTTON_DPAD_LEFT || btn == SDL_CONTROLLER_BUTTON_DPAD_UP) {

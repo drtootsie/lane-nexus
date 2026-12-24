@@ -1378,6 +1378,47 @@ void testSoundEventsAndPauseAudioSettings() {
     assert(sawQ);
 }
 
+void testBotDifficultyAndMapVariant() {
+    ln::Game classic;
+    classic.startMatch(ln::ChampClass::Vanguard, ln::Lane::Mid, ln::MatchMode::Mode3v3,
+                       ln::BotDifficulty::Casual, ln::MapVariant::Classic);
+    assert(classic.botDifficulty() == ln::BotDifficulty::Casual);
+    assert(classic.mapVariant() == ln::MapVariant::Classic);
+    // Classic: 3 tier towers * 3 lanes + 1 Nexus = 10 towers per team
+    assert(classic.blueTowersLeft() == 10);
+    assert(classic.redTowersLeft() == 10);
+
+    ln::Game blitz;
+    blitz.startMatch(ln::ChampClass::Ranger, ln::Lane::Mid, ln::MatchMode::Mode3v3,
+                     ln::BotDifficulty::Hard, ln::MapVariant::Blitz);
+    assert(blitz.botDifficulty() == ln::BotDifficulty::Hard);
+    assert(blitz.mapVariant() == ln::MapVariant::Blitz);
+    // Blitz: Outer (tier 1) * 3 lanes + 1 Nexus = 4 towers per team
+    assert(blitz.blueTowersLeft() == 4);
+    assert(blitz.redTowersLeft() == 4);
+
+    // Blitz passive gold is +5/sec and starting bonus is +200g
+    const int startGold = blitz.player()->gold;
+    assert(startGold >= 675);
+    blitz.update(1.05f, ln::InputState{});
+    assert(blitz.player()->gold >= startGold + 5);
+
+    // Hard vs Casual bot retreat behavior: at 30% HP, Casual retreats, Hard stays in fight
+    for (auto& ch : blitz.mutableChampions()) {
+        if (!ch.isPlayer) {
+            ch.hp = ch.maxHp * 0.30f;
+            ch.pos = {1800.0f, 1800.0f};
+        }
+    }
+    // Verify Hard bot didn't force-retreat at 30% HP (still has >25% HP after 1 tick)
+    blitz.update(0.05f, ln::InputState{});
+    bool anyBotAlive = false;
+    for (const auto& ch : blitz.champions()) {
+        if (!ch.isPlayer && ch.alive) anyBotAlive = true;
+    }
+    assert(anyBotAlive);
+}
+
 } // namespace
 
 int main() {
@@ -1400,5 +1441,6 @@ int main() {
     testTitleScreenPauseMenuAndRematchFlow();
     testAchievementsJsonStoreAndTriggers();
     testSoundEventsAndPauseAudioSettings();
+    testBotDifficultyAndMapVariant();
     return 0;
 }

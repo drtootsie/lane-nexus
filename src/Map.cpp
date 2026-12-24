@@ -144,41 +144,54 @@ void Map::createInitialTowers(std::vector<Tower>& towers) const {
 
     // Blue Structures
     addTower(Team::Blue, Lane::Top, 1, {280.0f, 1550.0f});
-    addTower(Team::Blue, Lane::Top, 2, {280.0f, 2400.0f});
-    addTower(Team::Blue, Lane::Top, 3, {280.0f, 2900.0f});
+    if (variant_ == MapVariant::Classic) {
+        addTower(Team::Blue, Lane::Top, 2, {280.0f, 2400.0f});
+        addTower(Team::Blue, Lane::Top, 3, {280.0f, 2900.0f});
+    }
 
     addTower(Team::Blue, Lane::Mid, 1, {1360.0f, 2240.0f});
-    addTower(Team::Blue, Lane::Mid, 2, {920.0f, 2680.0f});
-    addTower(Team::Blue, Lane::Mid, 3, {620.0f, 2980.0f});
+    if (variant_ == MapVariant::Classic) {
+        addTower(Team::Blue, Lane::Mid, 2, {920.0f, 2680.0f});
+        addTower(Team::Blue, Lane::Mid, 3, {620.0f, 2980.0f});
+    }
 
     addTower(Team::Blue, Lane::Bot, 1, {2050.0f, 3320.0f});
-    addTower(Team::Blue, Lane::Bot, 2, {1200.0f, 3320.0f});
-    addTower(Team::Blue, Lane::Bot, 3, {700.0f, 3320.0f});
+    if (variant_ == MapVariant::Classic) {
+        addTower(Team::Blue, Lane::Bot, 2, {1200.0f, 3320.0f});
+        addTower(Team::Blue, Lane::Bot, 3, {700.0f, 3320.0f});
+    }
 
     addTower(Team::Blue, Lane::Mid, 4, blueBase());
 
     // Red Structures
     addTower(Team::Red, Lane::Top, 1, {1550.0f, 280.0f});
-    addTower(Team::Red, Lane::Top, 2, {2400.0f, 280.0f});
-    addTower(Team::Red, Lane::Top, 3, {2900.0f, 280.0f});
+    if (variant_ == MapVariant::Classic) {
+        addTower(Team::Red, Lane::Top, 2, {2400.0f, 280.0f});
+        addTower(Team::Red, Lane::Top, 3, {2900.0f, 280.0f});
+    }
 
     addTower(Team::Red, Lane::Mid, 1, {2240.0f, 1360.0f});
-    addTower(Team::Red, Lane::Mid, 2, {2680.0f, 920.0f});
-    addTower(Team::Red, Lane::Mid, 3, {2980.0f, 620.0f});
+    if (variant_ == MapVariant::Classic) {
+        addTower(Team::Red, Lane::Mid, 2, {2680.0f, 920.0f});
+        addTower(Team::Red, Lane::Mid, 3, {2980.0f, 620.0f});
+    }
 
     addTower(Team::Red, Lane::Bot, 1, {3320.0f, 2050.0f});
-    addTower(Team::Red, Lane::Bot, 2, {3320.0f, 1200.0f});
-    addTower(Team::Red, Lane::Bot, 3, {3320.0f, 700.0f});
+    if (variant_ == MapVariant::Classic) {
+        addTower(Team::Red, Lane::Bot, 2, {3320.0f, 1200.0f});
+        addTower(Team::Red, Lane::Bot, 3, {3320.0f, 700.0f});
+    }
 
     addTower(Team::Red, Lane::Mid, 4, redBase());
 }
 
 void Map::createInitialJungle(std::vector<JungleCamp>& camps) const {
     camps.clear();
+    float epicHp = (variant_ == MapVariant::Blitz) ? 700.0f : 950.0f;
     camps.push_back({2000, "Sentinel", {980.0f, 1300.0f}, {980.0f, 1300.0f}});
     camps.push_back({2001, "Bramble", {2620.0f, 2300.0f}, {2620.0f, 2300.0f}});
-    camps.push_back({2002, "Drake", {2280.0f, 2480.0f}, {2280.0f, 2480.0f}, 28.0f, 950.0f, 950.0f, 48.0f});
-    camps.push_back({2003, "Herald", {1320.0f, 1120.0f}, {1320.0f, 1120.0f}, 28.0f, 950.0f, 950.0f, 48.0f});
+    camps.push_back({2002, "Drake", {2280.0f, 2480.0f}, {2280.0f, 2480.0f}, 28.0f, epicHp, epicHp, 48.0f});
+    camps.push_back({2003, "Herald", {1320.0f, 1120.0f}, {1320.0f, 1120.0f}, 28.0f, epicHp, epicHp, 48.0f});
 }
 
 } // namespace ln

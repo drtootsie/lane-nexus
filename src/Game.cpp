@@ -15,13 +15,22 @@ Game::Game() {
 }
 
 void Game::startMatch(ChampClass playerClass, Lane playerLane) {
-    startMatch(playerClass, playerLane, MatchMode::Mode4v4);
+    startMatch(playerClass, playerLane, MatchMode::Mode4v4, selectedDifficulty, selectedMap);
 }
 
 void Game::startMatch(ChampClass playerClass, Lane playerLane, MatchMode mode) {
+    startMatch(playerClass, playerLane, mode, selectedDifficulty, selectedMap);
+}
+
+void Game::startMatch(ChampClass playerClass, Lane playerLane, MatchMode mode,
+                      BotDifficulty diff, MapVariant mapVar) {
     selectedClass = playerClass;
     selectedLane = playerLane;
     matchMode_ = mode;
+    botDifficulty_ = diff;
+    selectedDifficulty = diff;
+    selectedMap = mapVar;
+    map_.setVariant(mapVar);
     phase_ = GamePhase::Playing;
     pauseOpen_ = false;
     pauseCursor_ = 0;
@@ -87,6 +96,11 @@ void Game::startMatch(ChampClass playerClass, Lane playerLane, MatchMode mode) {
     }
     if (mode == MatchMode::Mode5v5) {
         spawnChampion(false, Team::Red, Lane::Bot, ChampClass::Vanguard);
+    }
+    if (mapVar == MapVariant::Blitz) {
+        for (auto& ch : champions_) {
+            ch.gold += 200;
+        }
     }
 }
 
@@ -249,7 +263,7 @@ void Game::update(float dt, const InputState& input) {
         if (input.menuConfirm) {
             pushSound(SoundEvent::UiConfirm);
             if (endCursor_ == 0) {
-                startMatch(selectedClass, selectedLane, matchMode_);
+                startMatch(selectedClass, selectedLane, matchMode_, botDifficulty_, map_.variant());
             } else if (endCursor_ == 1) {
                 phase_ = GamePhase::ChampSelect;
             } else {
@@ -277,7 +291,7 @@ void Game::update(float dt, const InputState& input) {
                 pauseOpen_ = false;
             } else if (pauseCursor_ == 1) {
                 pauseOpen_ = false;
-                startMatch(selectedClass, selectedLane, matchMode_);
+                startMatch(selectedClass, selectedLane, matchMode_, botDifficulty_, map_.variant());
             } else if (pauseCursor_ == 2) {
                 returnToTitle();
             } else if (pauseCursor_ == 3) {
@@ -319,13 +333,14 @@ void Game::update(float dt, const InputState& input) {
     waveTimer_ -= dt;
     if (waveTimer_ <= 0.0f) {
         spawnMinionWave();
-        waveTimer_ = 22.0f;
+        waveTimer_ = (map_.variant() == MapVariant::Blitz) ? 14.0f : 22.0f;
     }
 
     passiveGoldTimer_ += dt;
     if (passiveGoldTimer_ >= 1.0f) {
         passiveGoldTimer_ -= 1.0f;
-        for (auto& c : champions_) c.gold += 3;
+        const int passiveGold = (map_.variant() == MapVariant::Blitz) ? 5 : 3;
+        for (auto& c : champions_) c.gold += passiveGold;
     }
 
     updateStealth();
@@ -711,21 +726,25 @@ void Game::updateChampion(Champion& c, float dt, const InputState* in) {
 }
 
 void Game::computeAiInput(const Champion& c, InputState& out) {
-    // Auto-buy upgrades when AI has >= 220 gold
-    if (c.gold >= 220) {
+    const int buyGold = (botDifficulty_ == BotDifficulty::Casual) ? 280
+                        : (botDifficulty_ == BotDifficulty::Hard ? 200 : 220);
+    // Auto-buy upgrades when AI has >= buyGold
+    if (c.gold >= buyGold) {
         if (c.archetype == ChampClass::Arcanist) out.buy2 = true;
         else if (c.hp < c.maxHp * 0.6f) out.buy3 = true;
         else out.buy1 = true;
     }
 
+    const float retreatRatio = (botDifficulty_ == BotDifficulty::Casual) ? 0.35f
+                               : (botDifficulty_ == BotDifficulty::Hard ? 0.18f : 0.25f);
     // Low HP? Retreat toward base (use Heal/Flash if available)
     Vec2 base = (c.team == Team::Blue) ? map_.blueBase() : map_.redBase();
-    if (c.hp < c.maxHp * 0.25f) {
+    if (c.hp < c.maxHp * retreatRatio) {
         out.move = (base - c.pos).normalized();
         out.aim = out.move;
         out.hasAim = true;
         if (c.cdSummoner <= 0.0f) out.summoner = true;
-        else if (c.cdFlash <= 0.0f && c.hp < c.maxHp * 0.16f) out.flash = true;
+        else if (botDifficulty_ != BotDifficulty::Casual && c.cdFlash <= 0.0f && c.hp < c.maxHp * 0.16f) out.flash = true;
         return;
     }
 
@@ -796,13 +815,22 @@ void Game::computeAiInput(const Champion& c, InputState& out) {
     if (bestIdx + 1 < wps.size()) targetPos = wps[bestIdx + 1];
 
     // Look for nearby enemy champion
-    float bestEnemyDist = 420.0f;
+    float bestEnemyDist = (botDifficulty_ == BotDifficulty::Casual) ? 340.0f
+                          : (botDifficulty_ == BotDifficulty::Hard ? 520.0f : 420.0f);
+    float lowestEnemyHp = 1e9f;
     Vec2 enemyPos{};
     bool hasEnemyChamp = false;
     for (const auto& e : champions_) {
         if (!e.alive || e.team == c.team || e.stealthed) continue;
         float d = dist(c.pos, e.pos);
-        if (d < bestEnemyDist) {
+        if (botDifficulty_ == BotDifficulty::Hard) {
+            if (d <= 520.0f && (!hasEnemyChamp || e.hp < lowestEnemyHp)) {
+                lowestEnemyHp = e.hp;
+                bestEnemyDist = d;
+                enemyPos = e.pos;
+                hasEnemyChamp = true;
+            }
+        } else if (d < bestEnemyDist) {
             bestEnemyDist = d;
             enemyPos = e.pos;
             hasEnemyChamp = true;
@@ -842,9 +870,11 @@ void Game::computeAiInput(const Champion& c, InputState& out) {
 
         if (bestEnemyDist <= c.attackRange + 25.0f) out.attack = true;
         if (bestEnemyDist < 340.0f && c.cdQ <= 0.0f) out.q = true;
-        if (bestEnemyDist < 220.0f && c.cdE <= 0.0f) out.e = true;
-        if (bestEnemyDist < 260.0f && c.cdW <= 0.0f) out.w = true;
-        if (bestEnemyDist < 320.0f && c.cdR <= 0.0f) out.r = true;
+        if (botDifficulty_ != BotDifficulty::Casual) {
+            if (bestEnemyDist < 220.0f && c.cdE <= 0.0f) out.e = true;
+            if (bestEnemyDist < 260.0f && c.cdW <= 0.0f) out.w = true;
+            if (bestEnemyDist < 320.0f && c.cdR <= 0.0f) out.r = true;
+        }
     } else if (hasEnemyUnit) {
         Vec2 toU = (unitPos - c.pos);
         out.aim = toU.normalized();

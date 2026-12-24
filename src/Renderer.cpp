@@ -237,7 +237,12 @@ void Renderer::renderChampSelect(const Game& game, int winW, int winH) {
     int cx = winW / 2;
     drawText(cx - 190, 36, "LANE NEXUS", 5, 0x38BDF8FF);
     const std::string modeLabel = (game.selectedMode == MatchMode::Mode5v5) ? "5V5 CLASSIC" : "3V3 QUICK";
-    drawText(cx - 260, 96, "CHAMPION SELECT  -  MODE: " + modeLabel + " (M / LB)", 2, 0x94A3B8FF);
+    const char* diffLabel = (game.selectedDifficulty == BotDifficulty::Casual) ? "CASUAL"
+                            : (game.selectedDifficulty == BotDifficulty::Hard ? "HARD" : "NORMAL");
+    const char* mapLabel = (game.selectedMap == MapVariant::Blitz) ? "BLITZ ARENA" : "CLASSIC 3-LANE";
+    drawText(cx - 410, 96,
+             "MODE: " + modeLabel + " (M/LB)   AI: " + diffLabel + " (D/Y)   MAP: " + mapLabel + " (V/X)",
+             2, 0x94A3B8FF);
 
     // 6 Champion Cards (2 rows x 3 cols)
     const char* names[6] = {
