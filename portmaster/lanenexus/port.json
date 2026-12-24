@@ -1,0 +1,32 @@
+{
+  "version": 3,
+  "name": "lanenexus.zip",
+  "items": [
+    "Lane Nexus.sh",
+    "lanenexus"
+  ],
+  "items_opt": [],
+  "attr": {
+    "title": "Lane Nexus",
+    "porter": [
+      "Pepper Pancoast"
+    ],
+    "desc": "3-Lane controller-first MOBA with 6 champions, 3v3/5v5 modes, Casual/Normal/Hard AI, Classic & Blitz Arena maps, and procedural SDL2 audio.",
+    "desc_md": null,
+    "inst": "Ready to play. Supports 100% gamepad controls (D-Pad/Sticks + A/B/X/Y/LB/RB).",
+    "inst_md": null,
+    "genres": [
+      "action",
+      "strategy"
+    ],
+    "image": null,
+    "rtr": true,
+    "exp": false,
+    "runtime": null,
+    "reqs": [],
+    "arch": [
+      "aarch64"
+    ],
+    "min_glibc": ""
+  }
+}

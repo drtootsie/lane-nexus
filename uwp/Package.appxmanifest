@@ -7,7 +7,7 @@
   <Identity
       Name="PepperPancoast.LaneNexus"
       Publisher="CN=PepperPancoast"
-      Version="0.1.0.0" />
+      Version="1.0.0.0" />
 
   <Properties>
     <DisplayName>Lane Nexus</DisplayName>
